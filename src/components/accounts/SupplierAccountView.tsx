@@ -36,7 +36,7 @@ import {
   setSupplierOpeningBalance,
 } from '@/services/accounts';
 import { useCacheInvalidation } from '@/services/cache';
-import { formatDisplayDate, getLocalIsoDate } from '@/services/inventory';
+import { formatDisplayDate, formatBatchDisplayName, getLocalIsoDate } from '@/services/inventory';
 import type {
   DeliveryBalance,
   PaymentMode,
@@ -645,10 +645,20 @@ export function SupplierAccountView({
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <h3 className="text-xl font-bold text-leaf-950">{del.delivery_no}</h3>
+                        <h3 className="text-lg sm:text-xl font-bold text-leaf-950">
+                          {formatBatchDisplayName({
+                            supplierName: del.supplier_name,
+                            varietyName: del.fruit_name,
+                            receivedDate: del.received_date,
+                            fallbackDeliveryNo: del.delivery_no,
+                          })}
+                        </h3>
                         <Badge tone={paymentStatusTone(del.payment_status)}>
                           {paymentStatusLabel(del.payment_status)}
                         </Badge>
+                        <span className="rounded-md bg-cream-100 px-2 py-0.5 text-xs font-bold text-leaf-800 border border-leaf-200" title="Delivery ID">
+                          {del.delivery_no}
+                        </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-sm text-leaf-700">
                         <span className="inline-flex items-center gap-1.5">

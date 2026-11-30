@@ -24,6 +24,7 @@ import {
 } from '@/components/ui';
 import {
   editStockDelivery,
+  formatBatchDisplayName,
   formatDisplayDate,
   getDeliveryDetail,
 } from '@/services/inventory';
@@ -388,6 +389,15 @@ export function EditDeliveryModal({
                         <span className="rounded bg-leaf-100 px-2 py-0.5 text-xs font-bold text-leaf-800">
                           Line #{idx + 1}
                         </span>
+                        {row.variety_id && delivery && (
+                          <span className="text-xs font-bold text-leaf-900 bg-cream-100 px-2 py-0.5 rounded border border-leaf-200">
+                            {formatBatchDisplayName({
+                              supplierName: delivery.supplier_name,
+                              varietyName: varietiesForFruit.find((v) => v.id === row.variety_id)?.name,
+                              receivedDate: delivery.received_date,
+                            })}
+                          </span>
+                        )}
                         {row.has_allocations ? (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
                             <Lock className="h-3 w-3 text-amber-600" aria-hidden />

@@ -116,17 +116,26 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
   const paidCash = Math.round(Math.max(0, input.paid_cash) * 100) / 100;
   const paidUpi = Math.round(Math.max(0, input.paid_upi) * 100) / 100;
   const subtotal = Math.round(computedSubtotal * 100) / 100;
-  const totalPaid = Math.round((paidCash + paidUpi) * 100) / 100;
+  const discount = Math.round(Math.max(0, input.discount ?? 0) * 100) / 100;
 
-  if (Math.round(totalPaid * 100) > Math.round(subtotal * 100)) {
+  if (discount > subtotal) {
     throw new Error(
-      `Total payment (₹${totalPaid.toLocaleString('en-IN')}) cannot exceed bill total (₹${subtotal.toLocaleString('en-IN')}).`
+      `Discount (₹${discount.toLocaleString('en-IN')}) cannot exceed subtotal (₹${subtotal.toLocaleString('en-IN')}).`
     );
   }
 
-  if (input.customer_id === null && Math.round(totalPaid * 100) !== Math.round(subtotal * 100)) {
+  const finalTotal = Math.round((subtotal - discount) * 100) / 100;
+  const totalPaid = Math.round((paidCash + paidUpi) * 100) / 100;
+
+  if (Math.round(totalPaid * 100) > Math.round(finalTotal * 100)) {
     throw new Error(
-      `Cash Customer sales must be paid in full (₹${subtotal.toLocaleString('en-IN')}). Choose a registered customer for credit.`
+      `Total payment (₹${totalPaid.toLocaleString('en-IN')}) cannot exceed final bill total (₹${finalTotal.toLocaleString('en-IN')}).`
+    );
+  }
+
+  if (input.customer_id === null && Math.round(totalPaid * 100) !== Math.round(finalTotal * 100)) {
+    throw new Error(
+      `Cash Customer sales must be paid in full (₹${finalTotal.toLocaleString('en-IN')}). Choose a registered customer for credit.`
     );
   }
 
@@ -138,6 +147,7 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
     p_paid_upi: paidUpi,
     p_note: input.note?.trim() || null,
     p_idempotency_key: input.idempotency_key,
+    p_discount: discount,
   });
 
   if (error) {
@@ -148,7 +158,7 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
   const { data: billRow, error: fetchError } = await supabase
     .from('bill_balances')
     .select(
-      'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+      'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, discount, final_total, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
     )
     .eq('bill_id', createdId)
     .single();
@@ -163,10 +173,12 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
       customer_name_snapshot: input.customer_id === null ? 'Cash Customer' : 'Customer',
       bill_date: input.bill_date,
       subtotal,
+      discount,
+      final_total: finalTotal,
       amount_paid: totalPaid,
-      outstanding_amount: Math.round((subtotal - totalPaid) * 100) / 100,
+      outstanding_amount: Math.round((finalTotal - totalPaid) * 100) / 100,
       payment_status:
-        totalPaid >= subtotal ? 'paid' : totalPaid === 0 ? 'unpaid' : 'partial',
+        totalPaid >= finalTotal ? 'paid' : totalPaid === 0 ? 'unpaid' : 'partial',
       status: 'active',
       cancelled_at: null,
       cancel_reason: null,
@@ -180,9 +192,14 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
 }
 
 function normalizeBillBalance(row: BillBalance): BillBalance {
+  const subtotal = Number(row.subtotal);
+  const discount = row.discount != null ? Number(row.discount) : 0;
+  const finalTotal = row.final_total != null ? Number(row.final_total) : Math.max(0, subtotal - discount);
   return {
     ...row,
-    subtotal: Number(row.subtotal),
+    subtotal,
+    discount,
+    final_total: finalTotal,
     amount_paid: Number(row.amount_paid),
     outstanding_amount: Number(row.outstanding_amount),
   };
@@ -196,7 +213,7 @@ export async function listBills(options?: { forceRefresh?: boolean; limit?: numb
       let query = supabase
         .from('bill_balances')
         .select(
-          'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+          'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, discount, final_total, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
         )
         .order('bill_date', { ascending: false })
         .order('created_at', { ascending: false });
@@ -354,7 +371,7 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
     supabase
       .from('bill_balances')
       .select(
-        'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+        'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, discount, final_total, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
       )
       .eq('bill_id', billId)
       .single(),

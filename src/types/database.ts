@@ -174,6 +174,7 @@ export interface AvailableStockBatch {
   remaining_stock_value: number;
   delivery_note: string | null;
   created_at: string;
+  batch_display_name?: string;
 }
 
 export interface DeliveryBalance {
@@ -233,6 +234,7 @@ export interface CreateBillInput {
   items: CreateBillItemInput[];
   paid_cash: number;
   paid_upi: number;
+  discount?: number;
   note: string | null;
   idempotency_key: string;
 }
@@ -264,6 +266,8 @@ export interface BillBalance {
   customer_name_snapshot: string;
   bill_date: string;
   subtotal: number;
+  discount?: number;
+  final_total?: number;
   total_returned?: number;
   net_subtotal?: number;
   amount_paid: number;

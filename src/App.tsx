@@ -9,6 +9,7 @@ import { StockPage } from '@/pages/StockPage';
 import { FruitsPage } from '@/pages/FruitsPage';
 import { CustomersPage } from '@/pages/CustomersPage';
 import { SuppliersPage } from '@/pages/SuppliersPage';
+import { ReturnsPage } from '@/pages/ReturnsPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import type { Page } from '@/pages/pageTypes';
@@ -67,6 +68,11 @@ function AppPages() {
       {visited.has('bills') && (
         <div className={page === 'bills' ? undefined : 'hidden'} aria-hidden={page !== 'bills'}>
           <BillsPage onNavigate={handleNavigate} isActive={page === 'bills'} />
+        </div>
+      )}
+      {visited.has('returns') && (
+        <div className={page === 'returns' ? undefined : 'hidden'} aria-hidden={page !== 'returns'}>
+          <ReturnsPage onNavigate={handleNavigate} isActive={page === 'returns'} />
         </div>
       )}
       {visited.has('expenses') && (

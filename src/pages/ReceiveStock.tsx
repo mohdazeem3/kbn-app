@@ -25,6 +25,7 @@ import type { SearchOption } from '@/components/ui';
 import { listFruits, listFruitVarieties, listSuppliers } from '@/services/masterData';
 import { useCacheInvalidation } from '@/services/cache';
 import {
+  formatBatchDisplayName,
   generateIdempotencyKey,
   getLocalIsoDate,
   receiveStockDelivery,
@@ -931,6 +932,15 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
                           disabled={!selectedSupplier || !lineFruitId || saving}
                           icon={false}
                         />
+                        {line.varietyId && selectedSupplier && (
+                          <span className="text-[10px] font-bold text-leaf-700 block mt-0.5 truncate tracking-tight" title="Batch Display Name">
+                            {formatBatchDisplayName({
+                              supplierName: selectedSupplier.name,
+                              varietyName: lineVarieties.find((v) => v.id === line.varietyId)?.name,
+                              receivedDate,
+                            })}
+                          </span>
+                        )}
                       </td>
 
                       {/* Boxes */}
@@ -1075,6 +1085,15 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
                       disabled={!selectedSupplier || !lineFruitId || saving}
                       icon={false}
                     />
+                    {line.varietyId && selectedSupplier && (
+                      <span className="text-[10px] font-bold text-leaf-700 block truncate sm:col-span-2" title="Batch Display Name">
+                        {formatBatchDisplayName({
+                          supplierName: selectedSupplier.name,
+                          varietyName: lineVarieties.find((v) => v.id === line.varietyId)?.name,
+                          receivedDate,
+                        })}
+                      </span>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">

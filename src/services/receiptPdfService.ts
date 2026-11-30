@@ -24,8 +24,9 @@ export function generateBillReceiptPdf(
 
   const totalBoxes = items.reduce((sum, it) => sum + it.boxes, 0);
 
+  const finalBillAmt = bill.final_total ?? (bill.subtotal - (bill.discount ?? 0));
   const openingBal = balanceSummary?.openingBalance ?? 0;
-  const billAmt = balanceSummary?.billAmount ?? bill.subtotal;
+  const billAmt = balanceSummary?.billAmount ?? finalBillAmt;
   const paidAmt = balanceSummary?.paidAmount ?? bill.amount_paid;
   const closingBal =
     balanceSummary?.closingBalance ??
@@ -170,10 +171,35 @@ export function generateBillReceiptPdf(
   doc.text('Total Boxes:', marginX, currentY);
   doc.text(`${totalBoxes} boxes`, rightX, currentY, { align: 'right' });
 
-  currentY += 4;
-  doc.setFontSize(7.5);
-  doc.text('Bill Amount:', marginX, currentY);
-  doc.text(`Rs. ${bill.subtotal.toLocaleString('en-IN')}`, rightX, currentY, { align: 'right' });
+  if (bill.discount && bill.discount > 0) {
+    currentY += 4;
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Subtotal:', marginX, currentY);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Rs. ${bill.subtotal.toLocaleString('en-IN')}`, rightX, currentY, { align: 'right' });
+
+    currentY += 4;
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Discount:', marginX, currentY);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`-Rs. ${bill.discount.toLocaleString('en-IN')}`, rightX, currentY, { align: 'right' });
+
+    currentY += 4;
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Final Total:', marginX, currentY);
+    doc.text(`Rs. ${(bill.final_total ?? (bill.subtotal - bill.discount)).toLocaleString('en-IN')}`, rightX, currentY, {
+      align: 'right',
+    });
+  } else {
+    currentY += 4;
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Final Total:', marginX, currentY);
+    doc.text(`Rs. ${bill.subtotal.toLocaleString('en-IN')}`, rightX, currentY, { align: 'right' });
+  }
 
   if (paymentBreakdown.cash > 0) {
     currentY += 4;

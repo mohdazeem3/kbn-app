@@ -7,11 +7,22 @@ interface ModalProps {
   title: string;
   subtitle?: string;
   maxWidth?: string;
+  className?: string;
+  bodyClassName?: string;
   onClose: () => void;
   children: ReactNode;
 }
 
-export function Modal({ open, title, subtitle, maxWidth = 'max-w-lg', onClose, children }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  subtitle,
+  maxWidth = 'max-w-lg',
+  className = '',
+  bodyClassName = '',
+  onClose,
+  children,
+}: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -44,10 +55,10 @@ export function Modal({ open, title, subtitle, maxWidth = 'max-w-lg', onClose, c
         aria-hidden
       />
       <div
-        className={`relative z-10 flex max-h-[90vh] w-full ${maxWidth} flex-col overflow-hidden rounded-2xl border border-leaf-100 bg-white shadow-lifted`}
+        className={`relative z-10 flex max-h-[90vh] w-full ${maxWidth} flex-col overflow-hidden rounded-2xl border border-leaf-100 bg-white shadow-lifted ${className}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-leaf-100 px-6 py-5">
+        <div className="flex items-start justify-between gap-4 border-b border-leaf-100 px-6 py-4 sm:py-5 shrink-0">
           <div>
             <h2 id="modal-title" className="font-display text-2xl font-semibold text-leaf-950">
               {title}
@@ -67,7 +78,9 @@ export function Modal({ open, title, subtitle, maxWidth = 'max-w-lg', onClose, c
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className={`flex-1 min-h-0 ${bodyClassName ? bodyClassName : 'overflow-y-auto px-6 py-5'}`}>
+          {children}
+        </div>
       </div>
     </div>
   );

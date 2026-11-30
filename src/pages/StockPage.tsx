@@ -13,7 +13,7 @@ import {
 } from '@/components/ui';
 import { EditDeliveryModal } from '@/components/inventory/EditDeliveryModal';
 import { StockBatchSalesModal } from '@/components/inventory/StockBatchSalesModal';
-import { formatDisplayDate, getLocalIsoDate, listStockBatches } from '@/services/inventory';
+import { formatDisplayDate, formatBatchDisplayName, getLocalIsoDate, listStockBatches } from '@/services/inventory';
 import { useCacheInvalidation } from '@/services/cache';
 import type { PaymentStatus, StockBatchView } from '@/types/database';
 import type { Page } from './pageTypes';
@@ -102,11 +102,13 @@ export function StockPage({
       if (supplierFilter !== 'all' && b.supplier_id !== supplierFilter) return false;
       if (paymentFilter !== 'all' && b.delivery_payment_status !== paymentFilter) return false;
       if (!q) return true;
+      const batchName = b.batch_display_name ?? formatBatchDisplayName(b);
       return (
         b.fruit_name.toLowerCase().includes(q) ||
         b.variety_name.toLowerCase().includes(q) ||
         b.supplier_name.toLowerCase().includes(q) ||
         b.delivery_no.toLowerCase().includes(q) ||
+        batchName.toLowerCase().includes(q) ||
         (b.delivery_note ?? '').toLowerCase().includes(q)
       );
     });
@@ -470,8 +472,8 @@ export function StockPage({
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-3">
-                          <h3 className="font-display text-xl sm:text-2xl font-bold text-leaf-950">
-                            {batch.fruit_name} — {batch.variety_name}
+                          <h3 className="font-display text-lg sm:text-xl font-bold text-leaf-950 tracking-tight">
+                            {batch.batch_display_name ?? formatBatchDisplayName(batch)}
                           </h3>
                           {batch.boxes_remaining <= 0 ? (
                             <Badge tone="neutral">
@@ -484,19 +486,24 @@ export function StockPage({
                           ) : null}
                         </div>
 
-                        <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm sm:text-base font-semibold text-leaf-700">
-                          <span className="inline-flex items-center gap-2">
-                            <Truck className="h-5 w-5 text-leaf-500" aria-hidden />
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="font-bold text-leaf-900">{batch.fruit_name}</span>
+                            <span>•</span>
+                            <span>{batch.variety_name}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <Truck className="h-4 w-4 text-leaf-500" aria-hidden />
                             <span>{batch.supplier_name}</span>
                             {!batch.supplier_active && (
-                              <span className="text-xs text-stone-500 font-normal">(Inactive)</span>
+                              <span className="text-2xs text-stone-500 font-normal">(Inactive)</span>
                             )}
                           </span>
-                          <span className="inline-flex items-center gap-2">
-                            <Calendar className="h-5 w-5 text-leaf-500" aria-hidden />
+                          <span className="inline-flex items-center gap-1.5">
+                            <Calendar className="h-4 w-4 text-leaf-500" aria-hidden />
                             <span>{formatDisplayDate(batch.received_date)}</span>
                           </span>
-                          <span className="rounded-lg bg-cream-100 px-2.5 py-1 text-xs sm:text-sm font-bold text-leaf-800">
+                          <span className="rounded-md bg-cream-100 px-2 py-0.5 text-xs font-bold text-leaf-800 border border-leaf-200" title="Delivery ID">
                             {batch.delivery_no}
                           </span>
                         </div>

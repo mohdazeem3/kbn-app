@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Modal } from '@/components/ui';
-import { formatDisplayDate, getDeliveryDetail } from '@/services/inventory';
+import { formatDisplayDate, formatBatchDisplayName, getDeliveryDetail } from '@/services/inventory';
 import { ThermalPrintBar } from '@/components/common/ThermalPrintBar';
 import { useQzThermalPrinter } from '@/services/qzService';
 import type { DeliveryDetailWithBatches } from '@/types/database';
@@ -246,7 +246,11 @@ export function PrintableDeliveryModal({
                         <td className="py-1 font-bold pr-1">
                           <div>{item.fruit_name}</div>
                           <div className="text-[10px] font-semibold text-black">
-                            {item.variety_name}
+                            {formatBatchDisplayName({
+                              supplierName,
+                              varietyName: item.variety_name,
+                              receivedDate,
+                            })}
                           </div>
                         </td>
                         <td className="py-1 text-center font-black">{item.boxes}</td>

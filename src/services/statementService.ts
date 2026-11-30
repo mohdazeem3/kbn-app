@@ -161,6 +161,19 @@ export function formatBillItemDetails(bill: BillBalance): string | null {
     return `${numPrefix}${fruit}${variety} — ${qty} × ${rateStr} = ${totalStr}`;
   });
 
+  if (bill.discount && bill.discount > 0) {
+    const discStr = `Rs. ${Number(bill.discount).toLocaleString('en-IN', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    })}`;
+    const finalVal = Number(bill.final_total ?? (bill.subtotal - bill.discount));
+    const finalStr = `Rs. ${finalVal.toLocaleString('en-IN', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    })}`;
+    lines.push(`Discount: -${discStr} (Net: ${finalStr})`);
+  }
+
   return lines.join('\n');
 }
 
@@ -241,6 +254,10 @@ export function buildCustomerStatementData(
       const desc = itemDetails || `Fruit Sale Invoice (${b.payment_status.toUpperCase()})`;
       const fullDesc = b.note ? `${desc}\nNote: ${b.note}` : desc;
 
+      const billDebit = Number(
+        b.final_total ?? (b.discount ? b.subtotal - b.discount : b.subtotal)
+      );
+
       rawTimeline.push({
         id: `bill:${b.bill_id}`,
         date: b.bill_date,
@@ -248,7 +265,7 @@ export function buildCustomerStatementData(
         kind: 'bill',
         refNo: b.bill_no,
         description: fullDesc,
-        debit: b.subtotal,
+        debit: billDebit,
         credit: 0,
         runningBalance: 0,
         status: 'active',

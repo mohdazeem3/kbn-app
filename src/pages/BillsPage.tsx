@@ -148,7 +148,8 @@ export function BillsPage({
     let activeOutstanding = 0;
     for (const b of filteredBills) {
       if (b.status !== 'active') continue;
-      activeSales += b.subtotal;
+      const finalAmt = b.final_total ?? (b.discount ? b.subtotal - b.discount : b.subtotal);
+      activeSales += finalAmt;
       activePaid += b.amount_paid;
       activeOutstanding += b.outstanding_amount;
     }
@@ -342,8 +343,13 @@ export function BillsPage({
                         <div>
                           <p className="text-xs font-bold uppercase text-leaf-600">Total</p>
                           <p className="tabular-nums text-base font-extrabold text-leaf-950">
-                            ₹{bill.subtotal.toLocaleString('en-IN')}
+                            ₹{(bill.final_total ?? (bill.discount ? bill.subtotal - bill.discount : bill.subtotal)).toLocaleString('en-IN')}
                           </p>
+                          {Boolean(bill.discount && bill.discount > 0) && (
+                            <p className="tabular-nums text-xs font-semibold text-rose-600">
+                              −₹{bill.discount?.toLocaleString('en-IN')}
+                            </p>
+                          )}
                         </div>
                         <div>
                           <p className="text-xs font-bold uppercase text-leaf-600">Paid</p>

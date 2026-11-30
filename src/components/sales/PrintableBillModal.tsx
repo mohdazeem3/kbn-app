@@ -75,10 +75,11 @@ export function PrintableBillModal({
 
         // If balanceSummary was not provided, fetch customer balance to compute ledger summary
         if (!balanceSummary) {
+          const finalBillAmt = data.bill.final_total ?? (data.bill.subtotal - (data.bill.discount ?? 0));
           if (data.bill.is_cash_customer || !data.bill.customer_id) {
             setResolvedBalance({
               openingBalance: 0,
-              billAmount: data.bill.subtotal,
+              billAmount: finalBillAmt,
               paidAmount: data.bill.amount_paid,
               closingBalance: 0,
             });
@@ -94,9 +95,9 @@ export function PrintableBillModal({
                 const openingBal = Math.max(0, currentOutstanding - billUnpaid);
                 setResolvedBalance({
                   openingBalance: openingBal,
-                  billAmount: data.bill.subtotal,
+                  billAmount: finalBillAmt,
                   paidAmount: data.bill.amount_paid,
-                  closingBalance: openingBal + data.bill.subtotal - data.bill.amount_paid,
+                  closingBalance: openingBal + finalBillAmt - data.bill.amount_paid,
                 });
               }
             } catch {
@@ -104,7 +105,7 @@ export function PrintableBillModal({
               if (isMounted) {
                 setResolvedBalance({
                   openingBalance: 0,
-                  billAmount: data.bill.subtotal,
+                  billAmount: finalBillAmt,
                   paidAmount: data.bill.amount_paid,
                   closingBalance: data.bill.outstanding_amount,
                 });
@@ -354,12 +355,35 @@ export function PrintableBillModal({
                     <span>Total Boxes:</span>
                     <span className="font-black">{totalBoxes} boxes</span>
                   </div>
-                  <div className="flex justify-between text-xs font-black">
-                    <span>Bill Amount:</span>
-                    <span className="tabular-nums">
-                      ₹{bill.subtotal.toLocaleString('en-IN')}
-                    </span>
-                  </div>
+                  {bill.discount && bill.discount > 0 ? (
+                    <>
+                      <div className="flex justify-between font-bold">
+                        <span>Subtotal:</span>
+                        <span className="tabular-nums font-black">
+                          ₹{bill.subtotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between font-bold text-stone-700">
+                        <span>Discount:</span>
+                        <span className="tabular-nums font-black">
+                          −₹{bill.discount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs font-black">
+                        <span>Final Total:</span>
+                        <span className="tabular-nums font-black">
+                          ₹{(bill.final_total ?? (bill.subtotal - bill.discount)).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between text-xs font-black">
+                      <span>Final Total:</span>
+                      <span className="tabular-nums">
+                        ₹{bill.subtotal.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
                   {paymentBreakdown.cash > 0 && (
                     <div className="flex justify-between font-bold text-black">
                       <span>• Paid Cash:</span>

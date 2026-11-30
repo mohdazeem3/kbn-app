@@ -152,8 +152,13 @@ export function generateWhatsAppInvoiceMessage({
   });
 
   const grossAmount = formatIndianAmount(bill.subtotal);
+  const discountVal = Number((bill as { discount?: number }).discount || 0);
+  const finalBillAmt = Number(
+    (bill as { final_total?: number }).final_total ??
+      (discountVal > 0 ? bill.subtotal - discountVal : bill.subtotal)
+  );
   const cooly = formatIndianAmount(coolyCharges);
-  const netTotal = formatIndianAmount(bill.subtotal + coolyCharges);
+  const netTotal = formatIndianAmount(finalBillAmt + coolyCharges);
   const paidAmount = formatIndianAmount(bill.amount_paid);
   const closingBal = formatIndianAmount(Math.max(0, closingBalance));
 
@@ -170,7 +175,8 @@ export function generateWhatsAppInvoiceMessage({
     ...itemLines,
     separator,
     `Gross Amount: Rs. ${grossAmount}`,
-    `Cooly Charges: Rs. ${cooly}`,
+    ...(discountVal > 0 ? [`Discount: -Rs. ${formatIndianAmount(discountVal)}`] : []),
+    ...(coolyCharges > 0 ? [`Cooly Charges: Rs. ${cooly}`] : []),
     `NET TOTAL: Rs. ${netTotal}`,
     `Paid Amount: Rs. ${paidAmount}`,
     `CLOSING BALANCE: Rs. ${closingBal}`,

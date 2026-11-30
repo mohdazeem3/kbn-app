@@ -6,7 +6,6 @@ import {
   MessageCircle,
   Printer,
   RotateCcw,
-  Truck,
 } from 'lucide-react';
 import {
   AlertBanner,
@@ -20,7 +19,7 @@ import {
 import { PrintableBillModal } from '@/components/sales/PrintableBillModal';
 import { WhatsAppShareModal } from '@/components/sales/WhatsAppShareModal';
 import { BillReturnModal } from '@/components/sales/BillReturnModal';
-import { formatDisplayDate } from '@/services/inventory';
+import { formatDisplayDate, formatBatchDisplayName } from '@/services/inventory';
 import { cancelBill, getBillDetail } from '@/services/sales';
 import type { BillDetail, PaymentMode, PaymentStatus } from '@/types/database';
 
@@ -203,30 +202,66 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-lg bg-white p-3">
-                <p className="text-xs font-bold uppercase text-leaf-600">Total</p>
-                <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-950">
-                  ₹{detail.bill.subtotal.toLocaleString('en-IN')}
-                </p>
+            {detail.bill.discount && detail.bill.discount > 0 ? (
+              <div className="mt-4 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Subtotal</p>
+                  <p className="tabular-nums mt-0.5 text-base font-bold text-leaf-800">
+                    ₹{detail.bill.subtotal.toLocaleString('en-IN')}
+                  </p>
+                  <p className="tabular-nums text-xs font-semibold text-rose-600">
+                    Disc: −₹{detail.bill.discount?.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Final Total</p>
+                  <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-950">
+                    ₹{(detail.bill.final_total ?? (detail.bill.subtotal - (detail.bill.discount || 0))).toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Paid</p>
+                  <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-700">
+                    ₹{detail.bill.amount_paid.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Due</p>
+                  <p
+                    className={`tabular-nums mt-0.5 text-lg font-extrabold ${
+                      detail.bill.outstanding_amount > 0 ? 'text-mango-700' : 'text-leaf-700'
+                    }`}
+                  >
+                    ₹{detail.bill.outstanding_amount.toLocaleString('en-IN')}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-lg bg-white p-3">
-                <p className="text-xs font-bold uppercase text-leaf-600">Paid</p>
-                <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-700">
-                  ₹{detail.bill.amount_paid.toLocaleString('en-IN')}
-                </p>
+            ) : (
+              <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Total</p>
+                  <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-950">
+                    ₹{(detail.bill.final_total ?? detail.bill.subtotal).toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Paid</p>
+                  <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-700">
+                    ₹{detail.bill.amount_paid.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-bold uppercase text-leaf-600">Due</p>
+                  <p
+                    className={`tabular-nums mt-0.5 text-lg font-extrabold ${
+                      detail.bill.outstanding_amount > 0 ? 'text-mango-700' : 'text-leaf-700'
+                    }`}
+                  >
+                    ₹{detail.bill.outstanding_amount.toLocaleString('en-IN')}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-lg bg-white p-3">
-                <p className="text-xs font-bold uppercase text-leaf-600">Due</p>
-                <p
-                  className={`tabular-nums mt-0.5 text-lg font-extrabold ${
-                    detail.bill.outstanding_amount > 0 ? 'text-mango-700' : 'text-leaf-700'
-                  }`}
-                >
-                  ₹{detail.bill.outstanding_amount.toLocaleString('en-IN')}
-                </p>
-              </div>
-            </div>
+            )}
 
             {detail.bill.note && (
               <p className="mt-3 text-sm text-leaf-700">
@@ -276,17 +311,19 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                           key={alloc.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-cream-50 px-3 py-1.5 text-leaf-800"
                         >
-                          <span className="inline-flex flex-wrap items-center gap-1.5 font-semibold">
+                          <span className="inline-flex flex-wrap items-center gap-1.5 font-semibold text-xs">
                             <Boxes className="h-3.5 w-3.5 text-leaf-600" aria-hidden />
-                            <span className="font-bold">{alloc.delivery_no}</span>
-                            <span>•</span>
-                            <Truck className="h-3.5 w-3.5 text-leaf-500" aria-hidden />
-                            <span>{alloc.supplier_name}</span>
-                            {alloc.received_date && (
-                              <span className="text-leaf-600">
-                                ({formatDisplayDate(alloc.received_date)})
-                              </span>
-                            )}
+                            <span className="font-bold text-leaf-950">
+                              {formatBatchDisplayName({
+                                supplierName: alloc.supplier_name,
+                                varietyName: item.variety_name_snapshot,
+                                receivedDate: alloc.received_date,
+                                fallbackDeliveryNo: alloc.delivery_no,
+                              })}
+                            </span>
+                            <span className="rounded bg-cream-100 px-1.5 py-0.5 text-2xs font-semibold text-leaf-700 border border-leaf-200" title="Delivery Reference ID">
+                              {alloc.delivery_no}
+                            </span>
                           </span>
                           <span className="tabular-nums font-bold text-leaf-950">
                             {alloc.boxes} {alloc.boxes === 1 ? 'box' : 'boxes'}

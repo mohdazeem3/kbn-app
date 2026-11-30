@@ -26,6 +26,7 @@ import {
 import type { SearchOption } from '@/components/ui';
 import { listCustomers } from '@/services/masterData';
 import {
+  formatBatchDisplayName,
   generateIdempotencyKey,
   getLocalIsoDate,
   listStockBatches,
@@ -140,6 +141,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
   const [billDate, setBillDate] = useState<string>(() => getLocalIsoDate());
   const [billNote, setBillNote] = useState('');
   const [lines, setLines] = useState<SaleLine[]>([createEmptySaleLine()]);
+  const [discount, setDiscount] = useState('0');
 
   const [paymentChoice, setPaymentChoice] = useState<PaymentChoice>('credit');
   const [paidCash, setPaidCash] = useState('');
@@ -438,6 +440,15 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
     };
   }, [lines, lineSummaries]);
 
+  // Discount parsing & validation
+  const discountNum = parseNonNegativeMoney(discount);
+  const discountVal = Number.isNaN(discountNum) ? 0 : discountNum;
+  const isDiscountValid = !Number.isNaN(discountNum) && discountNum >= 0;
+  const isDiscountExceeding = isDiscountValid && Math.round(discountVal * 100) > Math.round(subtotal * 100);
+  const finalTotal = isDiscountValid && !isDiscountExceeding
+    ? Math.max(0, Math.round((subtotal - discountVal) * 100) / 100)
+    : Math.max(0, subtotal);
+
   // Payment Calculations
   const cashNum = parseNonNegativeMoney(paidCash);
   const upiNum = parseNonNegativeMoney(paidUpi);
@@ -447,28 +458,43 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
   const totalPaid = paymentNumbersValid ? Math.round((cashNum + upiNum) * 100) / 100 : 0;
 
   // 4. Closing Balance Calculation
-  // For Registered: Closing Balance = Opening Balance + Bill Amount - Paid Amount
+  // For Registered: Closing Balance = Opening Balance + Final Bill Total - Paid Amount
   // For Cash Customer: Closing Balance = 0 (Must pay full in cash/upi)
   const closingBalance = useMemo(() => {
     if (buyerKind === 'cash_customer') return 0;
-    return Math.round((openingBalance + subtotal - totalPaid) * 100) / 100;
-  }, [buyerKind, openingBalance, subtotal, totalPaid]);
+    return Math.round((openingBalance + finalTotal - totalPaid) * 100) / 100;
+  }, [buyerKind, openingBalance, finalTotal, totalPaid]);
 
-  const creditAmount = Math.round((subtotal - totalPaid) * 100) / 100;
-  const isOverpaid = paymentNumbersValid && Math.round(totalPaid * 100) > Math.round(subtotal * 100);
+  const creditAmount = Math.round((finalTotal - totalPaid) * 100) / 100;
+  const isOverpaid = paymentNumbersValid && Math.round(totalPaid * 100) > Math.round(finalTotal * 100);
   const isCashCustomerWithCredit =
-    buyerKind === 'cash_customer' && subtotal > 0 && Math.round(creditAmount * 100) > 0;
+    buyerKind === 'cash_customer' && finalTotal > 0 && Math.round(creditAmount * 100) > 0;
+
+  const handleDiscountChange = (val: string) => {
+    setDiscount(val);
+    setFormError(null);
+    const parsed = parseNonNegativeMoney(val);
+    const dVal = Number.isNaN(parsed) ? 0 : parsed;
+    const newFinal = Math.max(0, Math.round((subtotal - dVal) * 100) / 100);
+    if (buyerKind === 'cash_customer' || paymentChoice === 'cash') {
+      setPaidCash(newFinal > 0 ? String(newFinal) : '');
+      setPaidUpi('');
+    } else if (paymentChoice === 'upi') {
+      setPaidCash('');
+      setPaidUpi(newFinal > 0 ? String(newFinal) : '');
+    }
+  };
 
   // Payment mode button handlers
   const handleSelectPaymentChoice = (choice: PaymentChoice) => {
     setPaymentChoice(choice);
     setFormError(null);
     if (choice === 'cash') {
-      setPaidCash(subtotal > 0 ? String(subtotal) : '');
+      setPaidCash(finalTotal > 0 ? String(finalTotal) : '');
       setPaidUpi('');
     } else if (choice === 'upi') {
       setPaidCash('');
-      setPaidUpi(subtotal > 0 ? String(subtotal) : '');
+      setPaidUpi(finalTotal > 0 ? String(finalTotal) : '');
     } else if (choice === 'credit') {
       if (buyerKind === 'cash_customer') return;
       setPaidCash('');
@@ -483,7 +509,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
       setCustomerId(null);
       setCustomerPhone('');
       setPaymentChoice('cash');
-      setPaidCash(subtotal > 0 ? String(subtotal) : '');
+      setPaidCash(finalTotal > 0 ? String(finalTotal) : '');
       setPaidUpi('');
     } else {
       setCustomerId(null);
@@ -554,8 +580,9 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
         }
         const newGlobal = (globalBatchUsage.get(batchId) ?? 0) + qty;
         if (newGlobal > batch.boxes_remaining) {
+          const bLabel = batch.batch_display_name ?? formatBatchDisplayName(batch);
           throw new Error(
-            `Item ${lineNum}: cannot allocate ${newGlobal} boxes from ${batch.delivery_no} (only ${batch.boxes_remaining} remaining).`
+            `Item ${lineNum}: cannot allocate ${newGlobal} boxes from ${bLabel} (only ${batch.boxes_remaining} remaining).`
           );
         }
         globalBatchUsage.set(batchId, newGlobal);
@@ -576,17 +603,26 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
       };
     });
 
+    if (!isDiscountValid) {
+      throw new Error('Please enter a valid non-negative discount amount.');
+    }
+    if (isDiscountExceeding) {
+      throw new Error(
+        `Discount (₹${discountVal.toLocaleString('en-IN')}) cannot exceed subtotal (₹${subtotal.toLocaleString('en-IN')}).`
+      );
+    }
+
     if (!paymentNumbersValid) {
       throw new Error('Enter valid non-negative Cash and UPI amounts.');
     }
     if (isOverpaid) {
       throw new Error(
-        `Total payment (₹${totalPaid.toLocaleString('en-IN')}) cannot exceed bill total (₹${subtotal.toLocaleString('en-IN')}).`
+        `Total payment (₹${totalPaid.toLocaleString('en-IN')}) cannot exceed final bill total (₹${finalTotal.toLocaleString('en-IN')}).`
       );
     }
-    if (buyerKind === 'cash_customer' && Math.round(totalPaid * 100) !== Math.round(subtotal * 100)) {
+    if (buyerKind === 'cash_customer' && Math.round(totalPaid * 100) !== Math.round(finalTotal * 100)) {
       throw new Error(
-        `Cash Customer bills cannot have credit. Collect the full ₹${subtotal.toLocaleString('en-IN')} in Cash and/or UPI.`
+        `Cash Customer bills cannot have credit. Collect the full ₹${finalTotal.toLocaleString('en-IN')} in Cash and/or UPI.`
       );
     }
 
@@ -596,6 +632,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
       items,
       paid_cash: cashNum,
       paid_upi: upiNum,
+      discount: discountVal,
       note: billNote.trim() || null,
       idempotency_key: idempotencyKey,
     };
@@ -616,7 +653,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
     // Preserve snapshot of balance for printing before resetting state
     const balanceSnapshot: CustomerBalanceSummary = {
       openingBalance,
-      billAmount: subtotal,
+      billAmount: finalTotal,
       paidAmount: totalPaid,
       closingBalance,
     };
@@ -640,6 +677,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
       setCustomerId(null);
       setCustomerPhone('');
       setLines([createEmptySaleLine()]);
+      setDiscount('0');
       setPaymentChoice(buyerKind === 'cash_customer' ? 'cash' : 'credit');
       setPaidCash('');
       setPaidUpi('');
@@ -690,7 +728,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
       {savedBill && (
         <AlertBanner
           tone="success"
-          message={`Saved Bill ${savedBill.bill_no} for ${savedBill.customer_name_snapshot} — Total ₹${savedBill.subtotal.toLocaleString('en-IN')} (Paid ₹${savedBill.amount_paid.toLocaleString('en-IN')}, Balance ₹${savedBill.outstanding_amount.toLocaleString('en-IN')}).`}
+          message={`Saved Bill ${savedBill.bill_no} for ${savedBill.customer_name_snapshot} — Total ₹${(savedBill.final_total ?? (savedBill.discount ? savedBill.subtotal - savedBill.discount : savedBill.subtotal)).toLocaleString('en-IN')}${savedBill.discount && savedBill.discount > 0 ? ` (Incl. ₹${savedBill.discount.toLocaleString('en-IN')} disc)` : ''} (Paid ₹${savedBill.amount_paid.toLocaleString('en-IN')}, Balance ₹${savedBill.outstanding_amount.toLocaleString('en-IN')}).`}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -879,43 +917,42 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
               </div>
             </div>
 
-            {/* RIGHT BOX — Bill Summary and Payment */}
-            <div className="rounded-xl border border-leaf-200 bg-white p-3 shadow-xs flex flex-col justify-between gap-2">
-              {/* Row 1: Bill Number */}
-              <div className="flex h-10 items-center px-3 rounded-lg border border-leaf-200 bg-cream-100/90 text-sm font-bold text-leaf-950">
-                <span className="text-leaf-600 font-semibold mr-1.5 text-xs uppercase tracking-wider">Bill No</span>
-                <span className="truncate">Auto on Save</span>
+            {/* RIGHT BOX — Payment & Balances */}
+            <div className="rounded-xl border border-leaf-200 bg-white p-3 shadow-xs flex flex-col justify-between gap-2.5">
+              {/* Row 1: Bill Number & Total Boxes */}
+              <div className="flex h-10 items-center justify-between px-3 rounded-lg border border-leaf-200 bg-cream-100/90 text-sm font-bold text-leaf-950">
+                <div className="flex items-center">
+                  <span className="text-leaf-600 font-semibold mr-1.5 text-xs uppercase tracking-wider">Bill No</span>
+                  <span className="truncate">Auto on Save</span>
+                </div>
+                <span className="text-xs font-extrabold text-leaf-800 bg-white/90 border border-leaf-200 px-2 py-0.5 rounded-md">
+                  {totalBoxes} {totalBoxes === 1 ? 'Box' : 'Boxes'}
+                </span>
               </div>
 
-              {/* Row 2: Metrics Summary */}
-              <div className="grid grid-cols-4 gap-2 py-1.5 px-2 rounded-lg bg-cream-50/80 border border-leaf-100 text-center">
-                <div>
-                  <span className="text-2xs font-extrabold uppercase tracking-wider text-leaf-600 block">Total</span>
-                  <span className="tabular-nums text-sm sm:text-base font-black text-leaf-950 block truncate">
-                    ₹{subtotal.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="border-l border-leaf-200">
-                  <span className="text-2xs font-extrabold uppercase tracking-wider text-leaf-600 block">Boxes</span>
-                  <span className="tabular-nums text-sm sm:text-base font-black text-leaf-950 block truncate">
-                    {totalBoxes}
-                  </span>
-                </div>
-                <div className="border-l border-leaf-200">
-                  <span className="text-2xs font-extrabold uppercase tracking-wider text-leaf-600 block">Paid</span>
-                  <span className="tabular-nums text-sm sm:text-base font-black text-leaf-700 block truncate">
-                    ₹{totalPaid.toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="border-l border-leaf-200">
-                  <span className="text-2xs font-extrabold uppercase tracking-wider text-leaf-600 block">Closing</span>
-                  <span
-                    className={`tabular-nums text-sm sm:text-base font-black block truncate ${
-                      closingBalance > 0 ? 'text-mango-900' : 'text-leaf-900'
-                    }`}
-                  >
-                    ₹{closingBalance.toLocaleString('en-IN')}
-                  </span>
+              {/* Row 2: Paid Amount & Closing Balance */}
+              <div className="py-2.5 px-3 rounded-lg bg-cream-50/80 border border-leaf-100">
+                <div className="grid grid-cols-2 gap-3 text-center">
+                  <div>
+                    <span className="text-2xs font-bold uppercase tracking-wider text-stone-500 block">
+                      Paid Amount
+                    </span>
+                    <span className="tabular-nums text-sm sm:text-base font-extrabold text-leaf-700 block truncate">
+                      ₹{totalPaid.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="border-l border-leaf-200 pl-3">
+                    <span className="text-2xs font-bold uppercase tracking-wider text-stone-500 block">
+                      Closing Balance
+                    </span>
+                    <span
+                      className={`tabular-nums text-sm sm:text-base font-extrabold block truncate ${
+                        closingBalance > 0 ? 'text-mango-900' : 'text-leaf-900'
+                      }`}
+                    >
+                      ₹{closingBalance.toLocaleString('en-IN')}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1141,7 +1178,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                       : 'border-leaf-200 bg-white text-leaf-800'
                                   }`}
                                 >
-                                  <span className="font-extrabold">{batch.delivery_no}</span>
+                                  <span className="font-extrabold tracking-tight">{batch.batch_display_name ?? formatBatchDisplayName(batch)}</span>
                                   <span className="text-leaf-600 text-xs">
                                     ({maxForThisLine} left)
                                   </span>
@@ -1161,7 +1198,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                       )
                                     }
                                     disabled={saving}
-                                    aria-label={`Boxes from ${batch.delivery_no}`}
+                                    aria-label={`Boxes from ${batch.batch_display_name ?? formatBatchDisplayName(batch)}`}
                                     className="tabular-nums w-16 sm:w-20 rounded-md border border-leaf-300 bg-white px-2 py-1 text-right text-sm sm:text-base font-extrabold text-leaf-950 focus:border-leaf-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500/30"
                                   />
                                   {(exceeds || invalidInt) && (
@@ -1330,12 +1367,12 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                     : 'border-leaf-100 bg-cream-50'
                                 }`}
                               >
-                                <div className="min-w-0">
-                                  <p className="font-extrabold text-sm text-leaf-950">
-                                    {batch.delivery_no}
+                                <div className="min-w-0 pr-2">
+                                  <p className="font-extrabold text-xs sm:text-sm text-leaf-950 leading-snug">
+                                    {batch.batch_display_name ?? formatBatchDisplayName(batch)}
                                   </p>
-                                  <p className="text-leaf-600 text-xs">
-                                    {batch.supplier_name} • {maxForThisLine} avail
+                                  <p className="text-leaf-600 text-2xs mt-0.5">
+                                    ID: {batch.delivery_no} • {maxForThisLine} avail
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-1.5">
@@ -1409,54 +1446,135 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
             </Button>
           </div>
 
-          {/* SECTION 3: SAVE & PRINT ACTION AT THE BOTTOM */}
-          <div className="sticky bottom-0 z-20 -mx-4 sm:-mx-6 lg:-mx-10 px-4 sm:px-6 lg:px-10 py-2.5 bg-white/95 backdrop-blur border-t border-leaf-200 shadow-sm flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          {/* SECTION 3: BILL SUMMARY & ACTIONS */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-4 pt-2 pb-8">
+            {/* Left side actions and warnings */}
+            <div className="flex flex-col gap-2 order-2 sm:order-1">
               {onNavigate && (
-                <Button
-                  type="button"
-                  size="md"
-                  variant="secondary"
-                  icon={ReceiptText}
-                  onClick={() => onNavigate('bills')}
-                >
-                  Sales History
-                </Button>
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    icon={ReceiptText}
+                    onClick={() => onNavigate('bills')}
+                  >
+                    Sales History
+                  </Button>
+                </div>
               )}
               {isOverpaid && (
                 <span className="text-xs font-bold text-red-600">
-                  Paid exceeds bill by ₹{(totalPaid - subtotal).toLocaleString('en-IN')}
+                  Paid exceeds bill by ₹{(totalPaid - finalTotal).toLocaleString('en-IN')}
                 </span>
               )}
               {isCashCustomerWithCredit && (
                 <span className="text-xs font-bold text-mango-700">
-                  Walk-in cannot take credit (collect full amount)
+                  Walk-in cash customer must pay full bill amount
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="md"
-                variant="secondary"
-                icon={saving ? Loader2 : CheckCircle2}
-                disabled={saving || hasAnyStockIssue || isOverpaid || isCashCustomerWithCredit || subtotal <= 0}
-                onClick={() => void handleSaveBill(false)}
-              >
-                {saving ? 'Saving…' : 'Save Bill'}
-              </Button>
+            {/* Right side: Bill Summary & Action Buttons */}
+            <div className="w-full sm:w-96 order-1 sm:order-2 rounded-xl border border-leaf-200 bg-white p-4 shadow-xs space-y-3">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider text-leaf-900 border-b border-leaf-100 pb-2">
+                Bill Summary
+              </h3>
 
-              <Button
-                type="button"
-                size="md"
-                variant="primary"
-                icon={saving ? Loader2 : Printer}
-                disabled={saving || hasAnyStockIssue || isOverpaid || isCashCustomerWithCredit || subtotal <= 0}
-                onClick={() => void handleSaveBill(true)}
-              >
-                {saving ? 'Saving…' : 'Save & Print'}
-              </Button>
+              <div className="space-y-2.5">
+                {/* Subtotal */}
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-bold text-leaf-700">Subtotal</span>
+                  <span className="tabular-nums font-extrabold text-stone-900 text-base">
+                    ₹{subtotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
+
+                {/* Discount (₹) */}
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <label htmlFor="sale-discount-input" className="font-bold text-leaf-700 shrink-0">
+                    Discount (₹)
+                  </label>
+                  <div className="w-32">
+                    <MoneyInput
+                      id="sale-discount-input"
+                      compact
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={discount}
+                      onChange={(e) => handleDiscountChange(e.target.value)}
+                      disabled={saving}
+                      className={`!h-8 !py-1 !px-2.5 !text-sm font-extrabold text-right rounded-md ${
+                        isDiscountExceeding ? '!border-red-500 !bg-red-50 text-red-700' : ''
+                      }`}
+                      aria-label="Discount in rupees"
+                    />
+                  </div>
+                </div>
+
+                {isDiscountExceeding && (
+                  <div className="text-2xs font-bold text-red-600 bg-red-50 py-1 px-2 rounded border border-red-200 text-right">
+                    Discount (₹{discountVal.toLocaleString('en-IN')}) cannot exceed Subtotal (₹{subtotal.toLocaleString('en-IN')})
+                  </div>
+                )}
+
+                {/* Subtle Separator */}
+                <div className="border-t border-leaf-200/80 my-1" />
+
+                {/* Final Total */}
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-base sm:text-lg font-black text-leaf-950">
+                    Final Total
+                  </span>
+                  <span className="tabular-nums text-xl sm:text-2xl font-black text-leaf-950">
+                    ₹{finalTotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Immediately below: [ Save Bill ] [ Save & Print ] */}
+              <div className="pt-2 grid grid-cols-2 gap-2.5 border-t border-leaf-100">
+                <Button
+                  type="button"
+                  size="md"
+                  variant="secondary"
+                  icon={saving ? Loader2 : CheckCircle2}
+                  disabled={
+                    saving ||
+                    hasAnyStockIssue ||
+                    isOverpaid ||
+                    isCashCustomerWithCredit ||
+                    isDiscountExceeding ||
+                    !isDiscountValid ||
+                    subtotal <= 0
+                  }
+                  onClick={() => void handleSaveBill(false)}
+                  className="w-full justify-center font-bold"
+                >
+                  {saving ? 'Saving…' : 'Save Bill'}
+                </Button>
+
+                <Button
+                  type="button"
+                  size="md"
+                  variant="primary"
+                  icon={saving ? Loader2 : Printer}
+                  disabled={
+                    saving ||
+                    hasAnyStockIssue ||
+                    isOverpaid ||
+                    isCashCustomerWithCredit ||
+                    isDiscountExceeding ||
+                    !isDiscountValid ||
+                    subtotal <= 0
+                  }
+                  onClick={() => void handleSaveBill(true)}
+                  className="w-full justify-center font-bold"
+                >
+                  {saving ? 'Saving…' : 'Save & Print'}
+                </Button>
+              </div>
             </div>
           </div>
         </form>

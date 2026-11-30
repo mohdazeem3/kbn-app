@@ -109,6 +109,78 @@ export function formatDisplayDate(isoDate: string): string {
   });
 }
 
+/**
+ * Formats a date string (YYYY-MM-DD or ISO) into DD/MM/YY with leading zeros.
+ * Example: 2026-01-01 -> 01/01/26
+ */
+export function formatBatchDate(rawDate?: string | null): string {
+  if (!rawDate) return '00/00/00';
+  const trimmed = rawDate.trim();
+  const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(trimmed);
+  if (match) {
+    const year = match[1].slice(-2);
+    const month = match[2].padStart(2, '0');
+    const day = match[3].padStart(2, '0');
+    return `${day}/${month}/${year}`;
+  }
+  const d = new Date(trimmed);
+  if (!Number.isNaN(d.getTime())) {
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = String(d.getFullYear()).slice(-2);
+    return `${day}/${month}/${year}`;
+  }
+  return '00/00/00';
+}
+
+export interface BatchDisplaySource {
+  supplier_name?: string | null;
+  supplierName?: string | null;
+  variety_name?: string | null;
+  varietyName?: string | null;
+  variety_name_snapshot?: string | null;
+  fruit_name?: string | null;
+  fruitName?: string | null;
+  fruit_name_snapshot?: string | null;
+  received_date?: string | null;
+  receivedDate?: string | null;
+  delivery_no?: string | null;
+  deliveryNo?: string | null;
+  fallbackDeliveryNo?: string | null;
+}
+
+/**
+ * Formats a stock batch into the standardized display name:
+ * SUPPLIER NAME – FULL VARIETY NAME – DD/MM/YY
+ *
+ * Examples:
+ * - WASSEM ANAR – SS TRAY – 01/01/26
+ * - RAHIM TRADERS – APPLE AB – 05/02/26
+ * - KUMAR & CO – ROYAL – 29/11/26
+ */
+export function formatBatchDisplayName(batch?: BatchDisplaySource | null): string {
+  if (!batch) return 'UNKNOWN SUPPLIER – GENERAL – 00/00/00';
+
+  const supplierRaw = (batch.supplier_name ?? batch.supplierName ?? '').trim();
+  const supplier = supplierRaw || 'UNKNOWN SUPPLIER';
+
+  const varietyRaw = (
+    batch.variety_name ??
+    batch.varietyName ??
+    batch.variety_name_snapshot ??
+    batch.fruit_name ??
+    batch.fruitName ??
+    batch.fruit_name_snapshot ??
+    ''
+  ).trim();
+  const variety = varietyRaw || 'GENERAL';
+
+  const dateRaw = batch.received_date ?? batch.receivedDate ?? '';
+  const dateFormatted = formatBatchDate(dateRaw);
+
+  return `${supplier.toUpperCase()} – ${variety.toUpperCase()} – ${dateFormatted}`;
+}
+
 export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -239,6 +311,7 @@ export async function listStockBatches(options?: {
         const del = deliveryMap.get(batch.delivery_id);
         return {
           ...batch,
+          batch_display_name: formatBatchDisplayName(batch),
           boxes_received: Number(batch.boxes_received),
           boxes_remaining: Number(batch.boxes_remaining),
           boxes_sold: Number(batch.boxes_sold),
@@ -443,6 +516,7 @@ export async function listHistoricalStockBatches(
 
         return {
           ...batch,
+          batch_display_name: formatBatchDisplayName(batch),
           boxes_received: boxesReceived,
           boxes_remaining: historicalRemaining,
           boxes_sold: netSold,

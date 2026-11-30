@@ -235,7 +235,7 @@ export async function getCustomerAccountDetail(
           supabase
             .from('bill_balances')
             .select(
-              'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, total_returned, net_subtotal, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+              'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, discount, final_total, total_returned, net_subtotal, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
             )
             .eq('customer_id', customerId)
             .order('bill_date', { ascending: false })

@@ -27,7 +27,7 @@ import {
   getBatchSalesTraceability,
   type BatchTraceabilityResult,
 } from '@/services/batchTraceability';
-import { formatDisplayDate } from '@/services/inventory';
+import { formatDisplayDate, formatBatchDisplayName } from '@/services/inventory';
 import type { PaymentStatus } from '@/types/database';
 
 interface StockBatchSalesModalProps {
@@ -154,8 +154,8 @@ export function StockBatchSalesModal({
       subtitle={
         summary
           ? summary.isHistorical && summary.asOfDate
-            ? `${summary.fruitName} — ${summary.varietyName} • ${summary.deliveryNo} (Position as of ${formatDisplayDate(summary.asOfDate)})`
-            : `${summary.fruitName} — ${summary.varietyName} • ${summary.deliveryNo} (Received ${formatDisplayDate(summary.receivedDate)})`
+            ? `${summary.batchDisplayName ?? formatBatchDisplayName(summary)} (Position as of ${formatDisplayDate(summary.asOfDate)}) • ${summary.deliveryNo}`
+            : `${summary.batchDisplayName ?? formatBatchDisplayName(summary)} (Received ${formatDisplayDate(summary.receivedDate)}) • ${summary.deliveryNo}`
           : 'Where Did My Stock Go?'
       }
       maxWidth="max-w-5xl"
@@ -184,12 +184,15 @@ export function StockBatchSalesModal({
                   <span className="text-xs font-bold uppercase tracking-wider text-leaf-600">
                     Batch Summary
                   </span>
-                  <h3 className="font-display text-xl sm:text-2xl font-bold text-leaf-950">
-                    {summary.fruitName} — {summary.varietyName}
+                  <h3 className="font-display text-lg sm:text-2xl font-bold text-leaf-950">
+                    {summary.batchDisplayName ?? formatBatchDisplayName(summary)}
                   </h3>
+                  <p className="text-xs font-semibold text-leaf-700 mt-0.5">
+                    {summary.fruitName} ({summary.varietyName})
+                  </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg bg-leaf-100 px-3 py-1 text-xs sm:text-sm font-bold text-leaf-900">
+                  <span className="rounded-lg bg-leaf-100 px-3 py-1 text-xs sm:text-sm font-bold text-leaf-900 border border-leaf-200" title="Delivery Reference ID">
                     {summary.deliveryNo}
                   </span>
                   {summary.boxesRemaining <= 0 ? (

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { formatBatchDisplayName } from './inventory';
 import type { PaymentStatus } from '@/types/database';
 
 export interface BatchTraceabilitySale {
@@ -44,6 +45,7 @@ export interface BatchTraceabilityReturn {
 
 export interface BatchTraceabilitySummary {
   batchId: string;
+  batchDisplayName: string;
   deliveryId: string;
   deliveryNo: string;
   receivedDate: string;
@@ -489,6 +491,7 @@ export async function getBatchSalesTraceability(
   return {
     summary: {
       batchId: rawBatch.batch_id,
+      batchDisplayName: formatBatchDisplayName(rawBatch),
       deliveryId: rawBatch.delivery_id,
       deliveryNo: rawBatch.delivery_no,
       receivedDate: rawBatch.received_date,
