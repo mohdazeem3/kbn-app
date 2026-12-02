@@ -6,6 +6,7 @@ import {
   FileText,
   IndianRupee,
   Loader2,
+  Percent,
   Phone,
   ReceiptText,
   RotateCcw,
@@ -29,6 +30,7 @@ import { RecordCustomerPaymentModal } from './RecordCustomerPaymentModal';
 import {
   cancelCustomerOpeningBalance,
   cancelCustomerPayment,
+  cancelCustomerPaymentDiscount,
   getCustomerAccountDetail,
   setCustomerOpeningBalance,
 } from '@/services/accounts';
@@ -53,7 +55,14 @@ interface LedgerRow {
   id: string;
   date: string;
   createdAt: string;
-  kind: 'opening_balance' | 'bill' | 'payment' | 'refund' | 'return';
+  kind:
+    | 'opening_balance'
+    | 'bill'
+    | 'payment'
+    | 'discount'
+    | 'discount_reversal'
+    | 'refund'
+    | 'return';
   title: string;
   subtitle: string;
   amount: number;
@@ -100,6 +109,11 @@ export function CustomerAccountView({
   const [cancellingPaymentId, setCancellingPaymentId] = useState<string | null>(null);
   const [cancelPaymentReason, setCancelPaymentReason] = useState('');
   const [submittingCancelPayment, setSubmittingCancelPayment] = useState(false);
+
+  // Inline cancel standalone discount state
+  const [cancellingDiscountId, setCancellingDiscountId] = useState<string | null>(null);
+  const [cancelDiscountReason, setCancelDiscountReason] = useState('');
+  const [submittingCancelDiscount, setSubmittingCancelDiscount] = useState(false);
 
   // Inline cancel opening balance state
   const [showCancelOpening, setShowCancelOpening] = useState(false);
@@ -193,6 +207,73 @@ export function CustomerAccountView({
       });
     }
 
+    const returnsById = new Map((detail.returns ?? []).map((r) => [r.id, r]));
+    const refundsByBillId = new Map(detail.refunds.map((r) => [r.bill_id, r]));
+    const billsById = new Map(detail.bills.map((b) => [b.bill_id, b]));
+    const toShopIsoDate = (iso: string | null | undefined, fallback: string): string => {
+      if (!iso) return fallback;
+      try {
+        return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      } catch {
+        return iso.slice(0, 10) || fallback;
+      }
+    };
+
+    for (const d of detail.discounts ?? []) {
+      const targetLabels = Array.from(
+        new Set(d.allocations.map((a) => a.target_label).filter(Boolean))
+      );
+      const targetText =
+        targetLabels.length > 0 ? `Applied to ${targetLabels.join(', ')}` : 'Settlement waiver';
+
+      rows.push({
+        id: `disc:${d.id}`,
+        date: d.discount_date,
+        createdAt: d.created_at,
+        kind: 'discount',
+        title: 'Settlement Discount',
+        subtitle:
+          d.status === 'cancelled'
+            ? `Cancelled discount${d.cancel_reason ? `: ${d.cancel_reason}` : ''}`
+            : `${targetText}${d.customer_payment_id ? ' • With payment' : ' • Discount waiver'}`,
+        amount: d.amount,
+        statusLabel: d.status === 'active' ? 'Discount' : 'Cancelled',
+        statusTone: d.status === 'active' ? 'orange' : 'neutral',
+        direction: 'credit',
+        cancelled: d.status === 'cancelled',
+        note: d.note,
+      });
+
+      if (d.status === 'active') {
+        for (const alloc of d.allocations) {
+          if (alloc.status === 'reversed' || alloc.status === 'cancelled') {
+            const retMatch = alloc.return_id ? returnsById.get(alloc.return_id) : undefined;
+            const refMatch = alloc.bill_id ? refundsByBillId.get(alloc.bill_id) : undefined;
+            const billMatch = alloc.bill_id ? billsById.get(alloc.bill_id) : undefined;
+            const revDate =
+              retMatch?.return_date ??
+              refMatch?.refund_date ??
+              toShopIsoDate(billMatch?.cancelled_at ?? alloc.reversed_at, d.discount_date);
+
+            rows.push({
+              id: `discrev:${alloc.id}`,
+              date: revDate,
+              createdAt: alloc.reversed_at ?? retMatch?.created_at ?? d.created_at,
+              kind: 'discount_reversal',
+              title: `Discount Reversed • ${alloc.target_label}`,
+              subtitle: alloc.reversal_reason ?? 'Settlement discount reversed on return/cancellation',
+              amount: alloc.amount,
+              statusLabel: 'Reversed',
+              statusTone: 'orange',
+              direction: 'debit',
+              cancelled: false,
+              note: null,
+            });
+          }
+        }
+      }
+    }
+
     for (const ref of detail.refunds) {
       rows.push({
         id: `ref:${ref.id}`,
@@ -238,11 +319,29 @@ export function CustomerAccountView({
     return rows;
   }, [detail]);
 
-  const handlePaymentSaved = ({ amount, mode }: { amount: number; mode: PaymentMode }) => {
+  const handlePaymentSaved = ({
+    amount,
+    discount,
+    mode,
+  }: {
+    amount: number;
+    discount: number;
+    mode: PaymentMode;
+  }) => {
     setActionError(null);
-    setNotice(
-      `Recorded ₹${amount.toLocaleString('en-IN')} ${mode.toUpperCase()} payment and updated balance.`
-    );
+    if (amount === 0 && discount > 0) {
+      setNotice(
+        `Recorded ₹${discount.toLocaleString('en-IN')} settlement discount waiver and updated balance.`
+      );
+    } else if (discount > 0) {
+      setNotice(
+        `Recorded ₹${amount.toLocaleString('en-IN')} ${mode.toUpperCase()} payment with ₹${discount.toLocaleString('en-IN')} settlement discount and updated balance.`
+      );
+    } else {
+      setNotice(
+        `Recorded ₹${amount.toLocaleString('en-IN')} ${mode.toUpperCase()} payment and updated balance.`
+      );
+    }
     void loadAccount();
     onDataChanged?.();
   };
@@ -274,6 +373,24 @@ export function CustomerAccountView({
       setActionError(err instanceof Error ? err.message : 'Could not cancel payment.');
     } finally {
       setSubmittingCancelPayment(false);
+    }
+  };
+
+  const handleCancelDiscount = async (discountId: string) => {
+    setActionError(null);
+    setNotice(null);
+    setSubmittingCancelDiscount(true);
+    try {
+      await cancelCustomerPaymentDiscount(discountId, cancelDiscountReason.trim() || null);
+      setCancellingDiscountId(null);
+      setCancelDiscountReason('');
+      setNotice('Settlement discount cancelled. Audit history preserved and dues restored.');
+      await loadAccount();
+      onDataChanged?.();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not cancel settlement discount.');
+    } finally {
+      setSubmittingCancelDiscount(false);
     }
   };
 
@@ -325,14 +442,18 @@ export function CustomerAccountView({
 
   if (!detail) return null;
 
-  const { balance, openingBalances, bills, payments, refunds } = detail;
+  const { balance, openingBalances, bills, payments, discounts = [], refunds } = detail;
   const activeOpening = openingBalances.find((o) => o.status === 'active') ?? null;
   const cancelledOpenings = openingBalances.filter((o) => o.status === 'cancelled');
 
   const tabs: { id: AccountTab; label: string; count?: number }[] = [
     { id: 'ledger', label: 'Ledger', count: ledgerRows.length },
     { id: 'bills', label: 'Bills', count: bills.length },
-    { id: 'payments', label: 'Payments & Refunds', count: payments.length + refunds.length },
+    {
+      id: 'payments',
+      label: 'Payments & Refunds',
+      count: payments.length + discounts.length + refunds.length,
+    },
     { id: 'opening', label: 'Opening Balance' },
   ];
 
@@ -507,11 +628,15 @@ export function CustomerAccountView({
                     ? { label: 'Bill', tone: 'neutral' as const }
                     : row.kind === 'payment'
                       ? { label: 'Payment', tone: 'green' as const }
-                      : row.kind === 'refund'
-                        ? { label: 'Refund', tone: 'orange' as const }
-                        : row.kind === 'return'
-                          ? { label: 'Return', tone: 'orange' as const }
-                          : { label: 'Opening', tone: 'orange' as const };
+                      : row.kind === 'discount'
+                        ? { label: 'Discount', tone: 'orange' as const }
+                        : row.kind === 'discount_reversal'
+                          ? { label: 'Disc. Reversal', tone: 'orange' as const }
+                          : row.kind === 'refund'
+                            ? { label: 'Refund', tone: 'orange' as const }
+                            : row.kind === 'return'
+                              ? { label: 'Return', tone: 'orange' as const }
+                              : { label: 'Opening', tone: 'orange' as const };
 
                 return (
                   <div
@@ -558,11 +683,15 @@ export function CustomerAccountView({
                       <p className="text-xs font-semibold text-leaf-600">
                         {row.kind === 'return'
                           ? 'Return Credit'
-                          : row.direction === 'credit'
-                            ? 'Received'
-                            : row.direction === 'refund'
-                              ? 'Refund paid out'
-                              : 'Billed / Due'}
+                          : row.kind === 'discount'
+                            ? 'Discount Granted'
+                            : row.kind === 'discount_reversal'
+                              ? 'Discount Reversed'
+                              : row.direction === 'credit'
+                                ? 'Received'
+                                : row.direction === 'refund'
+                                  ? 'Refund paid out'
+                                  : 'Billed / Due'}
                       </p>
                     </div>
                   </div>
@@ -618,6 +747,11 @@ export function CustomerAccountView({
                         <p className="tabular-nums text-lg font-bold text-leaf-700">
                           ₹{bill.amount_paid.toLocaleString('en-IN')}
                         </p>
+                        {(bill.settlement_discount ?? 0) > 0 && (
+                          <p className="tabular-nums text-xs font-semibold text-amber-700">
+                            Disc: −₹{(bill.settlement_discount ?? 0).toLocaleString('en-IN')}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wider text-leaf-600">Due</p>
@@ -676,7 +810,14 @@ export function CustomerAccountView({
               <div className="space-y-4">
                 {payments.map((pay) => {
                   const hasRefundedAlloc = pay.allocations.some((a) => a.status === 'refunded');
-                  const canCancel = pay.status === 'active' && !hasRefundedAlloc;
+                  const linkedDiscount = discounts.find(
+                    (d) => d.customer_payment_id === pay.id && d.status === 'active'
+                  );
+                  const hasReversedDiscAlloc = Boolean(
+                    linkedDiscount?.allocations.some((a) => a.status === 'reversed')
+                  );
+                  const canCancel =
+                    pay.status === 'active' && !hasRefundedAlloc && !hasReversedDiscAlloc;
                   const isCancellingThis = cancellingPaymentId === pay.id;
 
                   return (
@@ -714,6 +855,12 @@ export function CustomerAccountView({
                             <Badge tone={pay.status === 'active' ? 'green' : 'red'}>
                               {pay.status === 'active' ? 'Active' : 'Cancelled'}
                             </Badge>
+                            {linkedDiscount && (
+                              <Badge tone="orange">
+                                <Percent className="h-3 w-3" aria-hidden />
+                                + ₹{linkedDiscount.amount.toLocaleString('en-IN')} Disc.
+                              </Badge>
+                            )}
                           </div>
 
                           <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-leaf-700">
@@ -747,6 +894,11 @@ export function CustomerAccountView({
                       {hasRefundedAlloc && pay.status === 'active' && (
                         <p className="mt-2 text-xs font-semibold text-mango-800">
                           Part or all of this payment was refunded via bill cancellation and cannot be cancelled as an erroneous entry.
+                        </p>
+                      )}
+                      {!hasRefundedAlloc && hasReversedDiscAlloc && pay.status === 'active' && (
+                        <p className="mt-2 text-xs font-semibold text-mango-800">
+                          A bill return has already adjusted the settlement discount linked to this payment.
                         </p>
                       )}
 
@@ -798,7 +950,9 @@ export function CustomerAccountView({
                             Cancel this payment entry?
                           </p>
                           <p className="text-xs text-red-800">
-                            This restores ₹{pay.amount.toLocaleString('en-IN')} back to the customer’s unpaid dues.
+                            {linkedDiscount
+                              ? `This restores ₹${pay.amount.toLocaleString('en-IN')} payment and cancels its linked ₹${linkedDiscount.amount.toLocaleString('en-IN')} settlement discount back to the customer’s unpaid dues.`
+                              : `This restores ₹${pay.amount.toLocaleString('en-IN')} back to the customer’s unpaid dues.`}
                           </p>
                           <FieldWrap label="Reason (optional)">
                             <TextInput
@@ -823,6 +977,180 @@ export function CustomerAccountView({
                               onClick={() => void handleCancelPayment(pay.id)}
                             >
                               {submittingCancelPayment ? 'Cancelling…' : 'Confirm Cancellation'}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* Actual Refunds */}
+          <Card className="space-y-4 p-6 sm:p-7">
+            <div className="flex flex-wrap items-center gap-2">
+              <Percent className="h-5 w-5 text-amber-600" aria-hidden />
+              <h2 className="text-xl font-bold text-leaf-950">Settlement Discounts</h2>
+            </div>
+
+            {discounts.length === 0 ? (
+              <p className="text-sm text-leaf-600">
+                No settlement discounts recorded for this customer.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {discounts.map((disc) => {
+                  const hasReversedAlloc = disc.allocations.some((a) => a.status === 'reversed');
+                  const canCancelStandalone =
+                    disc.status === 'active' &&
+                    disc.customer_payment_id === null &&
+                    !hasReversedAlloc;
+                  const isCancellingDisc = cancellingDiscountId === disc.id;
+
+                  return (
+                    <div
+                      key={disc.id}
+                      className={`rounded-2xl border p-5 ${
+                        disc.status === 'cancelled'
+                          ? 'border-stone-200 bg-stone-50/70'
+                          : 'border-amber-200 bg-amber-50/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span
+                              className={`tabular-nums text-2xl font-extrabold ${
+                                disc.status === 'cancelled'
+                                  ? 'text-stone-500 line-through'
+                                  : 'text-amber-900'
+                              }`}
+                            >
+                              −₹{disc.amount.toLocaleString('en-IN')}
+                            </span>
+                            <Badge tone="orange">
+                              <Percent className="h-3 w-3" aria-hidden />
+                              {disc.customer_payment_id ? 'With Payment' : 'Discount Waiver'}
+                            </Badge>
+                            <Badge tone={disc.status === 'active' ? 'green' : 'red'}>
+                              {disc.status === 'active' ? 'Active' : 'Cancelled'}
+                            </Badge>
+                          </div>
+
+                          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-leaf-700">
+                            <Calendar className="h-4 w-4 text-leaf-500" aria-hidden />
+                            {formatDisplayDate(disc.discount_date)}
+                            {disc.note && <span className="ml-2 text-leaf-600">• {disc.note}</span>}
+                          </p>
+
+                          {disc.status === 'cancelled' && disc.cancel_reason && (
+                            <p className="text-xs font-semibold text-red-700">
+                              Reason: {disc.cancel_reason}
+                            </p>
+                          )}
+                        </div>
+
+                        {canCancelStandalone && !isCancellingDisc && (
+                          <Button
+                            variant="secondary"
+                            icon={Ban}
+                            onClick={() => {
+                              setCancellingDiscountId(disc.id);
+                              setCancelDiscountReason('');
+                              setActionError(null);
+                            }}
+                          >
+                            Cancel Discount
+                          </Button>
+                        )}
+                      </div>
+
+                      {disc.status === 'active' && disc.customer_payment_id !== null && (
+                        <p className="mt-2 text-xs font-semibold text-leaf-700">
+                          Linked to a recorded payment — cancel that payment above to reverse both entries together.
+                        </p>
+                      )}
+
+                      {disc.allocations.length > 0 && (
+                        <div className="mt-4 space-y-2 border-t border-amber-200/70 pt-3">
+                          <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                            Discount Allocations
+                          </p>
+                          {disc.allocations.map((alloc) => (
+                            <div
+                              key={alloc.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-4 py-2.5 text-sm"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <FileText className="h-4 w-4 text-amber-600" aria-hidden />
+                                <span className="font-bold text-leaf-950">{alloc.target_label}</span>
+                                {alloc.target_date && (
+                                  <span className="text-xs text-leaf-600">
+                                    ({formatDisplayDate(alloc.target_date)})
+                                  </span>
+                                )}
+                                <Badge
+                                  tone={
+                                    alloc.status === 'active'
+                                      ? 'green'
+                                      : alloc.status === 'reversed'
+                                        ? 'orange'
+                                        : 'red'
+                                  }
+                                >
+                                  {alloc.status === 'active'
+                                    ? 'Active'
+                                    : alloc.status === 'reversed'
+                                      ? 'Reversed'
+                                      : 'Cancelled'}
+                                </Badge>
+                                {alloc.reversal_reason && (
+                                  <span className="text-xs text-leaf-600">
+                                    • {alloc.reversal_reason}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="tabular-nums font-extrabold text-amber-900">
+                                −₹{alloc.amount.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {isCancellingDisc && (
+                        <div className="mt-4 space-y-3 rounded-xl border border-red-200 bg-red-50/70 p-4">
+                          <p className="text-sm font-bold text-red-900">
+                            Cancel this settlement discount waiver?
+                          </p>
+                          <p className="text-xs text-red-800">
+                            This restores ₹{disc.amount.toLocaleString('en-IN')} back to the customer’s unpaid dues.
+                          </p>
+                          <FieldWrap label="Reason (optional)">
+                            <TextInput
+                              id={`cancel-disc-${disc.id}`}
+                              placeholder="e.g. Discount entered by mistake"
+                              value={cancelDiscountReason}
+                              onChange={(e) => setCancelDiscountReason(e.target.value)}
+                            />
+                          </FieldWrap>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button
+                              variant="secondary"
+                              onClick={() => setCancellingDiscountId(null)}
+                              disabled={submittingCancelDiscount}
+                            >
+                              Keep Discount
+                            </Button>
+                            <Button
+                              variant="accent"
+                              icon={submittingCancelDiscount ? Loader2 : Ban}
+                              disabled={submittingCancelDiscount}
+                              onClick={() => void handleCancelDiscount(disc.id)}
+                            >
+                              {submittingCancelDiscount ? 'Cancelling…' : 'Confirm Cancellation'}
                             </Button>
                           </div>
                         </div>
@@ -914,6 +1242,11 @@ export function CustomerAccountView({
                       <p className="tabular-nums text-lg font-bold text-leaf-700">
                         ₹{balance.opening_balance_paid.toLocaleString('en-IN')}
                       </p>
+                      {(balance.opening_balance_discount ?? 0) > 0 && (
+                        <p className="tabular-nums text-xs font-semibold text-amber-700">
+                          Sett. Disc: −₹{(balance.opening_balance_discount ?? 0).toLocaleString('en-IN')}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wider text-leaf-600">Remaining Due</p>
@@ -924,10 +1257,10 @@ export function CustomerAccountView({
                   </div>
                 </div>
 
-                {balance.opening_balance_paid > 0 ? (
+                {balance.opening_balance_paid > 0 || (balance.opening_balance_discount ?? 0) > 0 ? (
                   <AlertBanner
                     tone="info"
-                    message={`₹${balance.opening_balance_paid.toLocaleString('en-IN')} has already been collected against this opening balance. Cancel those payment entries first if you need to cancel this opening balance.`}
+                    message={`₹${(balance.opening_balance_paid + (balance.opening_balance_discount ?? 0)).toLocaleString('en-IN')} has already been settled against this opening balance. Cancel those payment or discount entries first if you need to cancel this opening balance.`}
                   />
                 ) : !showCancelOpening ? (
                   <div className="flex justify-end border-t border-leaf-100 pt-3">

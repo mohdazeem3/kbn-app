@@ -15,7 +15,10 @@ import type {
   CustomerBalance,
   CustomerBillItemRecord,
   CustomerOpeningBalance,
+  CustomerPaymentAllocationInput,
   CustomerPaymentAllocationItem,
+  CustomerPaymentDiscountAllocationItem,
+  CustomerPaymentDiscountRecord,
   CustomerPaymentRecord,
   CustomerRefundWithBill,
   CustomerReturnRecord,
@@ -72,10 +75,12 @@ function normalizeCustomerBalance(row: CustomerBalance): CustomerBalance {
     ...row,
     opening_balance: Number(row.opening_balance),
     opening_balance_paid: Number(row.opening_balance_paid),
+    opening_balance_discount: Number(row.opening_balance_discount ?? 0),
     opening_balance_outstanding: Number(row.opening_balance_outstanding),
     active_bills_count: Number(row.active_bills_count),
     bills_total: Number(row.bills_total),
     bills_paid: Number(row.bills_paid),
+    bills_discount: Number(row.bills_discount ?? 0),
     bills_outstanding: Number(row.bills_outstanding),
     outstanding_balance: Number(row.outstanding_balance),
   };
@@ -159,6 +164,38 @@ interface RawCustomerPaymentRow {
   customer_payment_allocations: RawCustomerPaymentAllocRow[] | null;
 }
 
+interface RawCustomerDiscountAllocRow {
+  id: string;
+  customer_payment_discount_id: string;
+  bill_id: string | null;
+  opening_balance_id: string | null;
+  amount: number;
+  status: 'active' | 'cancelled' | 'reversed';
+  return_id: string | null;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+  bills: { bill_no: string; bill_date: string } | { bill_no: string; bill_date: string }[] | null;
+  customer_opening_balances:
+    | { as_of_date: string }
+    | { as_of_date: string }[]
+    | null;
+}
+
+interface RawCustomerDiscountRow {
+  id: string;
+  customer_id: string | null;
+  customer_name_snapshot: string;
+  customer_payment_id: string | null;
+  amount: number;
+  discount_date: string;
+  note: string | null;
+  status: 'active' | 'cancelled';
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  created_at: string;
+  customer_payment_discount_allocations: RawCustomerDiscountAllocRow[] | null;
+}
+
 interface RawCustomerRefundRow {
   id: string;
   bill_id: string;
@@ -218,7 +255,7 @@ export async function getCustomerAccountDetail(
   return appCache.fetch(
     `customer_ledger:${customerId}`,
     async () => {
-      const [balRes, obRes, billsRes, payRes, refundRes, returnRes] = await Promise.all([
+      const [balRes, obRes, billsRes, payRes, refundRes, returnRes, discountRes] = await Promise.all([
         supabase
           .from('customer_balances')
           .select(
@@ -275,6 +312,17 @@ export async function getCustomerAccountDetail(
             .order('created_at', { ascending: false })
             .range(from, to)
         ),
+        fetchAllPages<RawCustomerDiscountRow>((from, to) =>
+          supabase
+            .from('customer_payment_discounts')
+            .select(
+              'id, customer_id, customer_name_snapshot, customer_payment_id, amount, discount_date, note, status, cancelled_at, cancel_reason, created_at, customer_payment_discount_allocations(id, customer_payment_discount_id, bill_id, opening_balance_id, amount, status, return_id, reversed_at, reversal_reason, bills(bill_no, bill_date), customer_opening_balances(as_of_date))'
+            )
+            .eq('customer_id', customerId)
+            .order('discount_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
       ]);
 
       if (balRes.error) throw formatAccountsError(balRes.error, 'Could not load customer account.');
@@ -285,6 +333,13 @@ export async function getCustomerAccountDetail(
       // Graceful fallback for customer returns if migration 012 has not yet been applied:
       if (returnRes.error) {
         console.warn('Customer returns not available (migration 012 pending):', returnRes.error.message);
+      }
+      // Graceful fallback for settlement discounts if migration 016 has not yet been applied:
+      if (discountRes.error) {
+        console.warn(
+          'Customer payment discounts not available (migration 016 pending):',
+          discountRes.error.message
+        );
       }
 
       const openingBalances: CustomerOpeningBalance[] = (
@@ -458,11 +513,79 @@ export async function getCustomerAccountDetail(
         }
       );
 
+      const discounts: CustomerPaymentDiscountRecord[] = discountRes.error
+        ? []
+        : ((discountRes.data ?? []) as RawCustomerDiscountRow[]).map((d) => {
+            const allocations: CustomerPaymentDiscountAllocationItem[] = (
+              d.customer_payment_discount_allocations ?? []
+            ).map((a) => {
+              const bill = unwrapSingle(a.bills);
+              const ob = unwrapSingle(a.customer_opening_balances);
+              return {
+                id: a.id,
+                customer_payment_discount_id: a.customer_payment_discount_id,
+                bill_id: a.bill_id,
+                opening_balance_id: a.opening_balance_id,
+                target_label: a.bill_id ? (bill?.bill_no ?? 'Bill') : 'Opening Balance',
+                target_date: a.bill_id ? (bill?.bill_date ?? null) : (ob?.as_of_date ?? null),
+                amount: Number(a.amount),
+                status: a.status,
+                return_id: a.return_id,
+                reversed_at: a.reversed_at,
+                reversal_reason: a.reversal_reason,
+              };
+            });
+
+            return {
+              id: d.id,
+              customer_id: d.customer_id,
+              customer_name_snapshot: d.customer_name_snapshot,
+              customer_payment_id: d.customer_payment_id,
+              amount: Number(d.amount),
+              discount_date: d.discount_date,
+              note: d.note,
+              status: d.status,
+              cancelled_at: d.cancelled_at,
+              cancel_reason: d.cancel_reason,
+              created_at: d.created_at,
+              allocations,
+            };
+          });
+
+      const billDiscountById = new Map<string, number>();
+      let openingBalanceDiscount = 0;
+      let billsDiscountTotal = 0;
+      for (const disc of discounts) {
+        if (disc.status !== 'active') continue;
+        for (const alloc of disc.allocations) {
+          if (alloc.status !== 'active') continue;
+          if (alloc.bill_id) {
+            billDiscountById.set(
+              alloc.bill_id,
+              Math.round(((billDiscountById.get(alloc.bill_id) ?? 0) + alloc.amount) * 100) / 100
+            );
+            billsDiscountTotal = Math.round((billsDiscountTotal + alloc.amount) * 100) / 100;
+          } else if (alloc.opening_balance_id) {
+            openingBalanceDiscount = Math.round((openingBalanceDiscount + alloc.amount) * 100) / 100;
+          }
+        }
+      }
+
+      const enrichedBills = bills.map((b) => ({
+        ...b,
+        settlement_discount: billDiscountById.get(b.bill_id) ?? 0,
+      }));
+
+      const normalizedBalance = normalizeCustomerBalance(balRes.data as CustomerBalance);
+      normalizedBalance.opening_balance_discount = openingBalanceDiscount;
+      normalizedBalance.bills_discount = billsDiscountTotal;
+
       return {
-        balance: normalizeCustomerBalance(balRes.data as CustomerBalance),
+        balance: normalizedBalance,
         openingBalances,
-        bills,
+        bills: enrichedBills,
         payments,
+        discounts,
         refunds,
         returns,
       };
@@ -475,17 +598,150 @@ export async function getCustomerAccountDetail(
   );
 }
 
-export async function addCustomerPayment(input: AddCustomerPaymentInput): Promise<string> {
-  if (!input.customer_id) throw new Error('Customer is required.');
-  if (!input.allocations.length) {
-    throw new Error('Explicitly allocate this payment to at least one bill or opening balance.');
+export interface SettlementTargetInput {
+  key: string;
+  kind: 'bill' | 'opening_balance';
+  id: string;
+  appliedAmount: number;
+  outstanding?: number;
+}
+
+export interface SettlementSplitResult {
+  totalApplied: number;
+  discountAmount: number;
+  paymentAmount: number;
+  paymentAllocations: CustomerPaymentAllocationInput[];
+  discountAllocations: CustomerPaymentAllocationInput[];
+  targetBreakdown: Record<
+    string,
+    { appliedAmount: number; paidAmount: number; discountAmount: number }
+  >;
+}
+
+/**
+ * Splits a settlement across selected targets using Approach A:
+ * user enters applied settlement per target and an optional overall Discount (₹).
+ * Allocates discount proportionally in integer paise (largest-remainder rounding)
+ * so paid_i + discount_i = applied_i for every target and sums match exactly.
+ */
+export function splitSettlementAcrossTargets(
+  targets: SettlementTargetInput[],
+  discountInput: number
+): SettlementSplitResult {
+  const validTargets: Array<SettlementTargetInput & { appliedPaise: number }> = [];
+  let totalAppliedPaise = 0;
+
+  for (const t of targets) {
+    const appliedPaise = Math.round(t.appliedAmount * 100);
+    if (!Number.isFinite(t.appliedAmount) || appliedPaise < 0) {
+      throw new Error('Every settlement allocation amount must be zero or greater.');
+    }
+    if (appliedPaise === 0) continue;
+    if (t.outstanding !== undefined) {
+      const duePaise = Math.round(t.outstanding * 100);
+      if (appliedPaise > duePaise) {
+        throw new Error(
+          `Applied settlement amount (₹${(appliedPaise / 100).toLocaleString('en-IN')}) cannot exceed outstanding due (₹${(duePaise / 100).toLocaleString('en-IN')}).`
+        );
+      }
+    }
+    totalAppliedPaise += appliedPaise;
+    validTargets.push({ ...t, appliedPaise });
   }
 
+  if (validTargets.length === 0 || totalAppliedPaise <= 0) {
+    throw new Error('Select at least one unpaid bill or opening balance with a positive amount.');
+  }
+
+  const discountPaise = Math.round((discountInput || 0) * 100);
+  if (!Number.isFinite(discountInput) || discountPaise < 0) {
+    throw new Error('Discount cannot be negative.');
+  }
+  if (discountPaise > totalAppliedPaise) {
+    throw new Error(
+      `Discount (₹${(discountPaise / 100).toLocaleString('en-IN')}) cannot exceed total applied settlement (₹${(totalAppliedPaise / 100).toLocaleString('en-IN')}).`
+    );
+  }
+
+  const discPaiseByIndex = new Array<number>(validTargets.length).fill(0);
+  if (discountPaise === totalAppliedPaise) {
+    for (let i = 0; i < validTargets.length; i++) {
+      discPaiseByIndex[i] = validTargets[i].appliedPaise;
+    }
+  } else if (discountPaise > 0) {
+    let allocated = 0;
+    const remainders: Array<{ index: number; rem: number }> = [];
+    for (let i = 0; i < validTargets.length; i++) {
+      const numerator = validTargets[i].appliedPaise * discountPaise;
+      const floorVal = Math.floor(numerator / totalAppliedPaise);
+      discPaiseByIndex[i] = floorVal;
+      allocated += floorVal;
+      remainders.push({ index: i, rem: numerator % totalAppliedPaise });
+    }
+    let leftover = discountPaise - allocated;
+    remainders.sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : a.index - b.index));
+    for (const item of remainders) {
+      if (leftover <= 0) break;
+      if (discPaiseByIndex[item.index] < validTargets[item.index].appliedPaise) {
+        discPaiseByIndex[item.index] += 1;
+        leftover -= 1;
+      }
+    }
+  }
+
+  const paymentAllocations: CustomerPaymentAllocationInput[] = [];
+  const discountAllocations: CustomerPaymentAllocationInput[] = [];
+  const targetBreakdown: SettlementSplitResult['targetBreakdown'] = {};
+
+  for (let i = 0; i < validTargets.length; i++) {
+    const target = validTargets[i];
+    const discPaise = discPaiseByIndex[i];
+    const paidPaise = target.appliedPaise - discPaise;
+    const paidAmount = paidPaise / 100;
+    const discAmount = discPaise / 100;
+
+    targetBreakdown[target.key] = {
+      appliedAmount: target.appliedPaise / 100,
+      paidAmount,
+      discountAmount: discAmount,
+    };
+
+    if (paidPaise > 0) {
+      paymentAllocations.push(
+        target.kind === 'bill'
+          ? { bill_id: target.id, amount: paidAmount }
+          : { opening_balance_id: target.id, amount: paidAmount }
+      );
+    }
+    if (discPaise > 0) {
+      discountAllocations.push(
+        target.kind === 'bill'
+          ? { bill_id: target.id, amount: discAmount }
+          : { opening_balance_id: target.id, amount: discAmount }
+      );
+    }
+  }
+
+  return {
+    totalApplied: totalAppliedPaise / 100,
+    discountAmount: discountPaise / 100,
+    paymentAmount: (totalAppliedPaise - discountPaise) / 100,
+    paymentAllocations,
+    discountAllocations,
+    targetBreakdown,
+  };
+}
+
+function validateTargetAllocations(
+  allocations: CustomerPaymentAllocationInput[],
+  expectedAmount: number,
+  label: string
+): Array<{ bill_id?: string; opening_balance_id?: string; amount: number }> {
   let sum = 0;
-  const payloadAllocs = input.allocations.map((a) => {
+  const payload = allocations.map((a) => {
     const amt = Math.round(a.amount * 100) / 100;
     if (!Number.isFinite(amt) || amt <= 0) {
-      throw new Error('Every allocation amount must be greater than zero.');
+      throw new Error(`Every ${label} allocation amount must be greater than zero.`);
     }
     sum += amt;
     return a.bill_id
@@ -493,15 +749,54 @@ export async function addCustomerPayment(input: AddCustomerPaymentInput): Promis
       : { opening_balance_id: a.opening_balance_id, amount: amt };
   });
 
-  const roundedAmount = Math.round(input.amount * 100) / 100;
+  const roundedExpected = Math.round(expectedAmount * 100) / 100;
   const roundedSum = Math.round(sum * 100) / 100;
-  if (Math.round(roundedSum * 100) !== Math.round(roundedAmount * 100)) {
+  if (Math.round(roundedSum * 100) !== Math.round(roundedExpected * 100)) {
     throw new Error(
-      `Allocated total (₹${roundedSum.toLocaleString('en-IN')}) must match payment amount (₹${roundedAmount.toLocaleString('en-IN')}).`
+      `Allocated ${label} total (₹${roundedSum.toLocaleString('en-IN')}) must match ${label} amount (₹${roundedExpected.toLocaleString('en-IN')}).`
     );
   }
+  return payload;
+}
 
-  const { data, error } = await supabase.rpc('add_customer_payment', {
+export async function addCustomerPayment(input: AddCustomerPaymentInput): Promise<string> {
+  if (!input.customer_id) throw new Error('Customer is required.');
+
+  const roundedAmount = Math.round(input.amount * 100) / 100;
+  const roundedDiscount = Math.round((input.discount ?? 0) * 100) / 100;
+
+  if (!Number.isFinite(roundedAmount) || roundedAmount < 0) {
+    throw new Error('Payment amount cannot be negative.');
+  }
+  if (!Number.isFinite(roundedDiscount) || roundedDiscount < 0) {
+    throw new Error('Discount amount cannot be negative.');
+  }
+  if (roundedAmount + roundedDiscount <= 0) {
+    throw new Error('Enter a positive payment amount or discount.');
+  }
+
+  if (roundedAmount > 0 && !input.allocations.length) {
+    throw new Error('Explicitly allocate this payment to at least one bill or opening balance.');
+  }
+  if (roundedAmount === 0 && input.allocations.length > 0) {
+    throw new Error('Payment allocations must be empty when cash/UPI received is ₹0.');
+  }
+
+  const payloadAllocs =
+    roundedAmount > 0
+      ? validateTargetAllocations(input.allocations, roundedAmount, 'payment')
+      : [];
+
+  const discountAllocsInput = input.discount_allocations ?? [];
+  if (roundedDiscount > 0 && !discountAllocsInput.length) {
+    throw new Error('Explicitly allocate this discount to at least one bill or opening balance.');
+  }
+  const payloadDiscountAllocs =
+    roundedDiscount > 0
+      ? validateTargetAllocations(discountAllocsInput, roundedDiscount, 'discount')
+      : [];
+
+  const baseParams: Record<string, unknown> = {
     p_customer_id: input.customer_id,
     p_amount: roundedAmount,
     p_mode: input.mode,
@@ -509,7 +804,14 @@ export async function addCustomerPayment(input: AddCustomerPaymentInput): Promis
     p_allocations: payloadAllocs,
     p_note: input.note?.trim() || null,
     p_idempotency_key: input.idempotency_key,
-  });
+  };
+
+  if (roundedDiscount > 0) {
+    baseParams.p_discount = roundedDiscount;
+    baseParams.p_discount_allocations = payloadDiscountAllocs;
+  }
+
+  const { data, error } = await supabase.rpc('add_customer_payment', baseParams);
 
   if (error) throw formatAccountsError(error, 'Could not record customer payment.');
   invalidateOnCustomerPayment(input.customer_id);
@@ -522,6 +824,18 @@ export async function cancelCustomerPayment(paymentId: string, reason: string | 
     p_reason: reason?.trim() || null,
   });
   if (error) throw formatAccountsError(error, 'Could not cancel customer payment.');
+  invalidateOnCustomerPayment();
+}
+
+export async function cancelCustomerPaymentDiscount(
+  discountId: string,
+  reason: string | null
+): Promise<void> {
+  const { error } = await supabase.rpc('cancel_customer_payment_discount', {
+    p_discount_id: discountId,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) throw formatAccountsError(error, 'Could not cancel settlement discount.');
   invalidateOnCustomerPayment();
 }
 

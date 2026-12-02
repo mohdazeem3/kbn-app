@@ -1,0 +1,750 @@
+;
+; Archive created at 2026-11-29 23:38:44 UTC
+;     dbname: postgres
+;     TOC Entries: 735
+;     Compression: gzip (zlib)
+;     Dump Version: 1.16-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 17.12
+;     Dumped by pg_dump version: 18.7 (Ubuntu 18.7-1.pgdg26.04+5)
+;
+;
+; Selected TOC Entries:
+;
+4942; 0 0 ENCODING 2 - ENCODING -
+4943; 0 0 STDSTRINGS 2 - STDSTRINGS -
+4944; 0 0 SEARCHPATH 2 - SEARCHPATH -
+4945; 1262 5 DATABASE 2 - postgres postgres
+4946; 0 0 COMMENT 1 - DATABASE postgres postgres
+4947; 0 0 DATABASE PROPERTIES 2 - postgres postgres
+36; 2615 16494 SCHEMA 2 - auth supabase_admin
+22; 2615 16388 SCHEMA 2 - extensions postgres
+34; 2615 16574 SCHEMA 2 - graphql supabase_admin
+33; 2615 16563 SCHEMA 2 - graphql_public supabase_admin
+11; 2615 16386 SCHEMA 2 - pgbouncer pgbouncer
+13; 2615 16555 SCHEMA 2 - realtime supabase_admin
+37; 2615 16542 SCHEMA 2 - storage supabase_admin
+53; 2615 17935 SCHEMA 2 - supabase_migrations postgres
+31; 2615 16603 SCHEMA 2 - vault supabase_admin
+2; 3079 16389 EXTENSION 2 - pg_stat_statements -
+4948; 0 0 COMMENT 1 - EXTENSION pg_stat_statements -
+4; 3079 16443 EXTENSION 2 - pgcrypto -
+4949; 0 0 COMMENT 1 - EXTENSION pgcrypto -
+5; 3079 16604 EXTENSION 2 - supabase_vault -
+4950; 0 0 COMMENT 1 - EXTENSION supabase_vault -
+3; 3079 16432 EXTENSION 2 - uuid-ossp -
+4951; 0 0 COMMENT 1 - EXTENSION "uuid-ossp" -
+1182; 1247 16740 TYPE 2 auth aal_level supabase_auth_admin
+1206; 1247 16881 TYPE 2 auth code_challenge_method supabase_auth_admin
+1179; 1247 16734 TYPE 2 auth factor_status supabase_auth_admin
+1176; 1247 16728 TYPE 2 auth factor_type supabase_auth_admin
+1224; 1247 16984 TYPE 2 auth oauth_authorization_status supabase_auth_admin
+1236; 1247 17057 TYPE 2 auth oauth_client_type supabase_auth_admin
+1218; 1247 16962 TYPE 2 auth oauth_registration_type supabase_auth_admin
+1227; 1247 16994 TYPE 2 auth oauth_response_type supabase_auth_admin
+1212; 1247 16923 TYPE 2 auth one_time_token_type supabase_auth_admin
+1278; 1247 17391 TYPE 2 realtime action supabase_realtime_admin
+1281; 1247 17402 TYPE 2 realtime equality_op supabase_realtime_admin
+1284; 1247 17431 TYPE 2 realtime user_defined_filter supabase_realtime_admin
+1287; 1247 17434 TYPE 2 realtime wal_column supabase_realtime_admin
+1290; 1247 17437 TYPE 2 realtime wal_rls supabase_realtime_admin
+1302; 1247 17485 TYPE 2 storage buckettype supabase_storage_admin
+441; 1255 16540 FUNCTION 2 auth email() supabase_auth_admin
+4952; 0 0 COMMENT 1 auth FUNCTION email() supabase_auth_admin
+408; 1255 16710 FUNCTION 2 auth jwt() supabase_auth_admin
+396; 1255 16539 FUNCTION 2 auth role() supabase_auth_admin
+4953; 0 0 COMMENT 1 auth FUNCTION role() supabase_auth_admin
+412; 1255 16538 FUNCTION 2 auth uid() supabase_auth_admin
+4954; 0 0 COMMENT 1 auth FUNCTION uid() supabase_auth_admin
+433; 1255 16547 FUNCTION 2 extensions grant_pg_cron_access() supabase_admin
+4955; 0 0 COMMENT 1 extensions FUNCTION grant_pg_cron_access() supabase_admin
+507; 1255 16568 FUNCTION 2 extensions grant_pg_graphql_access() supabase_admin
+4956; 0 0 COMMENT 1 extensions FUNCTION grant_pg_graphql_access() supabase_admin
+384; 1255 16549 FUNCTION 2 extensions grant_pg_net_access() supabase_admin
+4957; 0 0 COMMENT 1 extensions FUNCTION grant_pg_net_access() supabase_admin
+525; 1255 16559 FUNCTION 2 extensions pgrst_ddl_watch() supabase_admin
+517; 1255 16560 FUNCTION 2 extensions pgrst_drop_watch() supabase_admin
+501; 1255 16570 FUNCTION 2 extensions set_graphql_placeholder() supabase_admin
+4958; 0 0 COMMENT 1 extensions FUNCTION set_graphql_placeholder() supabase_admin
+394; 1255 16661 FUNCTION 2 graphql_public graphql(text, text, jsonb, jsonb) supabase_admin
+443; 1255 16387 FUNCTION 2 pgbouncer get_auth(text) supabase_admin
+503; 1255 18527 FUNCTION 2 public add_customer_payment(uuid, numeric, text, date, jsonb, text, uuid) postgres
+381; 1255 19343 FUNCTION 2 public add_customer_payment(uuid, numeric, text, jsonb, date, text, uuid) postgres
+455; 1255 18530 FUNCTION 2 public add_supplier_payment(uuid, numeric, text, date, jsonb, text, uuid) postgres
+504; 1255 18526 FUNCTION 2 public cancel_bill(uuid, text, text, date, text) postgres
+393; 1255 18536 FUNCTION 2 public cancel_customer_opening_balance(uuid, text) postgres
+411; 1255 18529 FUNCTION 2 public cancel_customer_payment(uuid, text) postgres
+407; 1255 18523 FUNCTION 2 public cancel_stock_delivery(uuid, text, text, date, text) postgres
+466; 1255 18538 FUNCTION 2 public cancel_supplier_opening_balance(uuid, text) postgres
+423; 1255 18534 FUNCTION 2 public cancel_supplier_payment(uuid, text) postgres
+397; 1255 18589 FUNCTION 2 public check_supplier_active_fruits(uuid) postgres
+416; 1255 19341 FUNCTION 2 public create_bill(uuid, date, jsonb, numeric, numeric, text, uuid, numeric) postgres
+448; 1255 18595 FUNCTION 2 public create_supplier(text, uuid[], text) postgres
+440; 1255 18824 FUNCTION 2 public edit_stock_delivery(uuid, jsonb, text, text) postgres
+426; 1255 18590 FUNCTION 2 public enforce_supplier_has_fruits() postgres
+415; 1255 17978 FUNCTION 2 public is_authorized_user() postgres
+383; 1255 18587 FUNCTION 2 public prevent_supplier_fruits_supplier_id_mutation() postgres
+435; 1255 19256 FUNCTION 2 public process_bill_return(uuid, jsonb, text, date, text, text) postgres
+467; 1255 19345 FUNCTION 2 public process_bill_return(uuid, jsonb, text, date, text, uuid) postgres
+405; 1255 18532 FUNCTION 2 public reallocate_supplier_payment_allocation(uuid, jsonb, text) postgres
+526; 1255 18612 FUNCTION 2 public receive_stock_delivery(uuid, date, jsonb, text, numeric, numeric, text, uuid, uuid) postgres
+474; 1255 17650 FUNCTION 2 public rls_auto_enable() postgres
+480; 1255 18535 FUNCTION 2 public set_customer_opening_balance(uuid, numeric, date, text) postgres
+446; 1255 18537 FUNCTION 2 public set_supplier_opening_balance(uuid, numeric, date, text) postgres
+519; 1255 17980 FUNCTION 2 public set_updated_at() postgres
+413; 1255 17979 FUNCTION 2 public shop_today() postgres
+522; 1255 18596 FUNCTION 2 public update_supplier(uuid, text, uuid[], text) postgres
+486; 1255 18362 FUNCTION 2 public validate_customer_payment_allocation() postgres
+464; 1255 18458 FUNCTION 2 public validate_supplier_payment_allocation() postgres
+459; 1255 17438 FUNCTION 2 realtime apply_rls(jsonb, integer) supabase_realtime_admin
+460; 1255 17441 FUNCTION 2 realtime authorize(text, text, text, text, text, text[], text[]) supabase_realtime_admin
+430; 1255 17442 FUNCTION 2 realtime broadcast_changes(text, text, text, text, text, record, record, text) supabase_realtime_admin
+452; 1255 17443 FUNCTION 2 realtime build_prepared_statement_sql(text, regclass, realtime.wal_column[]) supabase_realtime_admin
+427; 1255 17444 FUNCTION 2 realtime cast(text, regtype) supabase_realtime_admin
+409; 1255 17445 FUNCTION 2 realtime check_equality_op(realtime.equality_op, regtype, text, text) supabase_realtime_admin
+431; 1255 17446 FUNCTION 2 realtime check_equality_op(realtime.equality_op, regtype, text, text, boolean) supabase_realtime_admin
+500; 1255 17447 FUNCTION 2 realtime filters_hash(realtime.user_defined_filter[]) supabase_realtime_admin
+491; 1255 17448 FUNCTION 2 realtime is_visible_through_filters(realtime.wal_column[], realtime.user_defined_filter[]) supabase_realtime_admin
+391; 1255 17449 FUNCTION 2 realtime list_changes(name, name, integer, integer) supabase_realtime_admin
+434; 1255 17450 FUNCTION 2 realtime list_changes_sync(name, name, integer, integer) supabase_realtime_admin
+425; 1255 17451 FUNCTION 2 realtime quote_wal2json(regclass) supabase_realtime_admin
+494; 1255 17452 FUNCTION 2 realtime send(jsonb, text, text, boolean) supabase_realtime_admin
+478; 1255 17453 FUNCTION 2 realtime send_binary(bytea, text, text, boolean) supabase_realtime_admin
+428; 1255 17454 FUNCTION 2 realtime settled_changes(name, integer, text[]) supabase_realtime_admin
+489; 1255 17457 FUNCTION 2 realtime subscription_check_filters() supabase_realtime_admin
+436; 1255 17461 FUNCTION 2 realtime to_regrole(text) supabase_realtime_admin
+389; 1255 17462 FUNCTION 2 realtime topic() supabase_realtime_admin
+497; 1255 17464 FUNCTION 2 realtime wal2json_escape_identifier(text) supabase_realtime_admin
+456; 1255 17579 FUNCTION 2 storage allow_any_operation(text[]) supabase_storage_admin
+490; 1255 17578 FUNCTION 2 storage allow_only_operation(text) supabase_storage_admin
+516; 1255 17329 FUNCTION 2 storage can_insert_object(text, text, uuid, jsonb) supabase_storage_admin
+417; 1255 17636 FUNCTION 2 storage delete_lifecycle_objects(uuid[]) supabase_storage_admin
+493; 1255 17593 FUNCTION 2 storage enforce_bucket_lifecycle_service_role() supabase_storage_admin
+498; 1255 17459 FUNCTION 2 storage enforce_bucket_name_length() supabase_storage_admin
+523; 1255 17607 FUNCTION 2 storage enforce_versioning_status_transition() supabase_storage_admin
+445; 1255 17304 FUNCTION 2 storage extension(text) supabase_storage_admin
+496; 1255 17303 FUNCTION 2 storage filename(text) supabase_storage_admin
+514; 1255 17302 FUNCTION 2 storage foldername(text) supabase_storage_admin
+457; 1255 17566 FUNCTION 2 storage get_common_prefix(text, text, text) supabase_storage_admin
+444; 1255 17605 FUNCTION 2 storage get_size_by_bucket(text, text) supabase_storage_admin
+387; 1255 17597 FUNCTION 2 storage list_multipart_uploads_with_delimiter(text, text, text, integer, text, text, text) supabase_storage_admin
+385; 1255 17598 FUNCTION 2 storage list_objects_with_delimiter(text, text, text, integer, text, text, text, text, text, timestamp with time zone, text) supabase_storage_admin
+495; 1255 17384 FUNCTION 2 storage operation() supabase_storage_admin
+398; 1255 17630 FUNCTION 2 storage protect_active_lifecycle_states() supabase_storage_admin
+395; 1255 17592 FUNCTION 2 storage protect_bucket_control_columns() supabase_storage_admin
+438; 1255 17574 FUNCTION 2 storage protect_delete() supabase_storage_admin
+424; 1255 17632 FUNCTION 2 storage reconcile_lifecycle_state(text, boolean) supabase_storage_admin
+524; 1255 17600 FUNCTION 2 storage search(text, text, integer, integer, integer, text, text, text, text, text) supabase_storage_admin
+484; 1255 17602 FUNCTION 2 storage search_by_timestamp(text, text, integer, integer, text, text, text, text, text, text, text) supabase_storage_admin
+399; 1255 17604 FUNCTION 2 storage search_v2(text, text, integer, integer, text, text, text, text, text, text, timestamp with time zone, text, boolean) supabase_storage_admin
+458; 1255 17319 FUNCTION 2 storage update_updated_at_column() supabase_storage_admin
+468; 1255 17633 FUNCTION 2 storage wake_lifecycle_state() supabase_storage_admin
+304; 1259 16525 TABLE 2 auth audit_log_entries supabase_auth_admin
+4959; 0 0 COMMENT 1 auth TABLE audit_log_entries supabase_auth_admin
+323; 1259 17080 TABLE 2 auth custom_oauth_providers supabase_auth_admin
+317; 1259 16885 TABLE 2 auth flow_state supabase_auth_admin
+4960; 0 0 COMMENT 1 auth TABLE flow_state supabase_auth_admin
+308; 1259 16682 TABLE 2 auth identities supabase_auth_admin
+4961; 0 0 COMMENT 1 auth TABLE identities supabase_auth_admin
+4962; 0 0 COMMENT 1 auth COLUMN identities.email supabase_auth_admin
+303; 1259 16518 TABLE 2 auth instances supabase_auth_admin
+4963; 0 0 COMMENT 1 auth TABLE instances supabase_auth_admin
+312; 1259 16772 TABLE 2 auth mfa_amr_claims supabase_auth_admin
+4964; 0 0 COMMENT 1 auth TABLE mfa_amr_claims supabase_auth_admin
+311; 1259 16760 TABLE 2 auth mfa_challenges supabase_auth_admin
+4965; 0 0 COMMENT 1 auth TABLE mfa_challenges supabase_auth_admin
+310; 1259 16747 TABLE 2 auth mfa_factors supabase_auth_admin
+4966; 0 0 COMMENT 1 auth TABLE mfa_factors supabase_auth_admin
+4967; 0 0 COMMENT 1 auth COLUMN mfa_factors.last_webauthn_challenge_data supabase_auth_admin
+328; 1259 17215 TABLE 2 auth mfa_recovery_code_sets supabase_auth_admin
+329; 1259 17238 TABLE 2 auth mfa_recovery_codes supabase_auth_admin
+320; 1259 16997 TABLE 2 auth oauth_authorizations supabase_auth_admin
+322; 1259 17070 TABLE 2 auth oauth_client_states supabase_auth_admin
+4968; 0 0 COMMENT 1 auth TABLE oauth_client_states supabase_auth_admin
+319; 1259 16967 TABLE 2 auth oauth_clients supabase_auth_admin
+321; 1259 17030 TABLE 2 auth oauth_consents supabase_auth_admin
+318; 1259 16935 TABLE 2 auth one_time_tokens supabase_auth_admin
+302; 1259 16507 TABLE 2 auth refresh_tokens supabase_auth_admin
+4969; 0 0 COMMENT 1 auth TABLE refresh_tokens supabase_auth_admin
+301; 1259 16506 SEQUENCE 2 auth refresh_tokens_id_seq supabase_auth_admin
+4970; 0 0 SEQUENCE OWNED BY 2 auth refresh_tokens_id_seq supabase_auth_admin
+315; 1259 16814 TABLE 2 auth saml_providers supabase_auth_admin
+4971; 0 0 COMMENT 1 auth TABLE saml_providers supabase_auth_admin
+316; 1259 16832 TABLE 2 auth saml_relay_states supabase_auth_admin
+4972; 0 0 COMMENT 1 auth TABLE saml_relay_states supabase_auth_admin
+305; 1259 16533 TABLE 2 auth schema_migrations supabase_auth_admin
+4973; 0 0 COMMENT 1 auth TABLE schema_migrations supabase_auth_admin
+327; 1259 17194 TABLE 2 auth scim_tokens supabase_auth_admin
+326; 1259 17163 TABLE 2 auth scim_users supabase_auth_admin
+309; 1259 16712 TABLE 2 auth sessions supabase_auth_admin
+4974; 0 0 COMMENT 1 auth TABLE sessions supabase_auth_admin
+4975; 0 0 COMMENT 1 auth COLUMN sessions.not_after supabase_auth_admin
+4976; 0 0 COMMENT 1 auth COLUMN sessions.refresh_token_hmac_key supabase_auth_admin
+4977; 0 0 COMMENT 1 auth COLUMN sessions.refresh_token_counter supabase_auth_admin
+314; 1259 16799 TABLE 2 auth sso_domains supabase_auth_admin
+4978; 0 0 COMMENT 1 auth TABLE sso_domains supabase_auth_admin
+313; 1259 16790 TABLE 2 auth sso_providers supabase_auth_admin
+4979; 0 0 COMMENT 1 auth TABLE sso_providers supabase_auth_admin
+4980; 0 0 COMMENT 1 auth COLUMN sso_providers.resource_id supabase_auth_admin
+300; 1259 16495 TABLE 2 auth users supabase_auth_admin
+4981; 0 0 COMMENT 1 auth TABLE users supabase_auth_admin
+4982; 0 0 COMMENT 1 auth COLUMN users.is_sso_user supabase_auth_admin
+325; 1259 17145 TABLE 2 auth webauthn_challenges supabase_auth_admin
+324; 1259 17122 TABLE 2 auth webauthn_credentials supabase_auth_admin
+351; 1259 17995 TABLE 2 public fruit_varieties postgres
+350; 1259 17981 TABLE 2 public fruits postgres
+358; 1259 18146 TABLE 2 public stock_batches postgres
+357; 1259 18111 TABLE 2 public stock_deliveries postgres
+352; 1259 18017 TABLE 2 public suppliers postgres
+369; 1259 18490 VIEW 2 public available_stock_batches postgres
+378; 1259 19173 TABLE 2 public bill_returns postgres
+360; 1259 18187 TABLE 2 public bills postgres
+365; 1259 18323 TABLE 2 public customer_payment_allocations postgres
+363; 1259 18269 TABLE 2 public customer_payments postgres
+370; 1259 18495 VIEW 2 public bill_balances postgres
+359; 1259 18179 TABLE 2 public bill_counters postgres
+362; 1259 18249 TABLE 2 public bill_item_batch_allocations postgres
+361; 1259 18214 TABLE 2 public bill_items postgres
+379; 1259 19211 TABLE 2 public bill_return_items postgres
+354; 1259 18057 TABLE 2 public customer_opening_balances postgres
+353; 1259 18038 TABLE 2 public customers postgres
+371; 1259 18500 VIEW 2 public customer_balances postgres
+364; 1259 18296 TABLE 2 public customer_refunds postgres
+368; 1259 18415 TABLE 2 public supplier_payment_allocations postgres
+366; 1259 18364 TABLE 2 public supplier_payments postgres
+373; 1259 18597 VIEW 2 public delivery_balances postgres
+372; 1259 18558 TABLE 2 public supplier_fruits postgres
+355; 1259 18078 TABLE 2 public supplier_opening_balances postgres
+374; 1259 18602 VIEW 2 public supplier_balances postgres
+375; 1259 18607 VIEW 2 public dashboard_overview postgres
+356; 1259 18103 TABLE 2 public delivery_counters postgres
+380; 1259 19279 TABLE 2 public expenses postgres
+349; 1259 17964 TABLE 2 public profiles postgres
+377; 1259 19167 TABLE 2 public return_counters postgres
+348; 1259 17945 TABLE 2 public shop_profile postgres
+376; 1259 18797 TABLE 2 public stock_delivery_corrections postgres
+367; 1259 18389 TABLE 2 public supplier_refunds postgres
+338; 1259 17465 TABLE 2 realtime messages supabase_realtime_admin
+339; 1259 17473 TABLE 2 realtime schema_migrations supabase_admin
+340; 1259 17476 TABLE 2 realtime subscription supabase_realtime_admin
+341; 1259 17493 SEQUENCE 2 realtime subscription_id_seq supabase_realtime_admin
+345; 1259 17609 TABLE 2 storage bucket_lifecycle_states supabase_storage_admin
+331; 1259 17274 TABLE 2 storage buckets supabase_storage_admin
+4983; 0 0 COMMENT 1 storage COLUMN buckets.owner supabase_storage_admin
+342; 1259 17494 TABLE 2 storage buckets_analytics supabase_storage_admin
+343; 1259 17531 TABLE 2 storage buckets_vectors supabase_storage_admin
+346; 1259 17637 TABLE 2 storage lifecycle_abandoned_artifacts supabase_storage_admin
+330; 1259 17266 TABLE 2 storage migrations supabase_storage_admin
+332; 1259 17284 TABLE 2 storage objects supabase_storage_admin
+4984; 0 0 COMMENT 1 storage COLUMN objects.owner supabase_storage_admin
+333; 1259 17333 TABLE 2 storage s3_multipart_uploads supabase_storage_admin
+334; 1259 17347 TABLE 2 storage s3_multipart_uploads_parts supabase_storage_admin
+344; 1259 17541 TABLE 2 storage vector_indexes supabase_storage_admin
+347; 1259 17936 TABLE 2 supabase_migrations schema_migrations postgres
+3869; 2604 16510 DEFAULT 2 auth refresh_tokens id supabase_auth_admin
+4875; 0 16525 TABLE DATA 3 auth audit_log_entries supabase_auth_admin
+4892; 0 17080 TABLE DATA 3 auth custom_oauth_providers supabase_auth_admin
+4886; 0 16885 TABLE DATA 3 auth flow_state supabase_auth_admin
+4877; 0 16682 TABLE DATA 3 auth identities supabase_auth_admin
+4874; 0 16518 TABLE DATA 3 auth instances supabase_auth_admin
+4881; 0 16772 TABLE DATA 3 auth mfa_amr_claims supabase_auth_admin
+4880; 0 16760 TABLE DATA 3 auth mfa_challenges supabase_auth_admin
+4879; 0 16747 TABLE DATA 3 auth mfa_factors supabase_auth_admin
+4897; 0 17215 TABLE DATA 3 auth mfa_recovery_code_sets supabase_auth_admin
+4898; 0 17238 TABLE DATA 3 auth mfa_recovery_codes supabase_auth_admin
+4889; 0 16997 TABLE DATA 3 auth oauth_authorizations supabase_auth_admin
+4891; 0 17070 TABLE DATA 3 auth oauth_client_states supabase_auth_admin
+4888; 0 16967 TABLE DATA 3 auth oauth_clients supabase_auth_admin
+4890; 0 17030 TABLE DATA 3 auth oauth_consents supabase_auth_admin
+4887; 0 16935 TABLE DATA 3 auth one_time_tokens supabase_auth_admin
+4873; 0 16507 TABLE DATA 3 auth refresh_tokens supabase_auth_admin
+4884; 0 16814 TABLE DATA 3 auth saml_providers supabase_auth_admin
+4885; 0 16832 TABLE DATA 3 auth saml_relay_states supabase_auth_admin
+4876; 0 16533 TABLE DATA 3 auth schema_migrations supabase_auth_admin
+4896; 0 17194 TABLE DATA 3 auth scim_tokens supabase_auth_admin
+4895; 0 17163 TABLE DATA 3 auth scim_users supabase_auth_admin
+4878; 0 16712 TABLE DATA 3 auth sessions supabase_auth_admin
+4883; 0 16799 TABLE DATA 3 auth sso_domains supabase_auth_admin
+4882; 0 16790 TABLE DATA 3 auth sso_providers supabase_auth_admin
+4871; 0 16495 TABLE DATA 3 auth users supabase_auth_admin
+4894; 0 17145 TABLE DATA 3 auth webauthn_challenges supabase_auth_admin
+4893; 0 17122 TABLE DATA 3 auth webauthn_credentials supabase_auth_admin
+4924; 0 18179 TABLE DATA 3 public bill_counters postgres
+4927; 0 18249 TABLE DATA 3 public bill_item_batch_allocations postgres
+4926; 0 18214 TABLE DATA 3 public bill_items postgres
+4938; 0 19211 TABLE DATA 3 public bill_return_items postgres
+4937; 0 19173 TABLE DATA 3 public bill_returns postgres
+4925; 0 18187 TABLE DATA 3 public bills postgres
+4919; 0 18057 TABLE DATA 3 public customer_opening_balances postgres
+4930; 0 18323 TABLE DATA 3 public customer_payment_allocations postgres
+4928; 0 18269 TABLE DATA 3 public customer_payments postgres
+4929; 0 18296 TABLE DATA 3 public customer_refunds postgres
+4918; 0 18038 TABLE DATA 3 public customers postgres
+4921; 0 18103 TABLE DATA 3 public delivery_counters postgres
+4939; 0 19279 TABLE DATA 3 public expenses postgres
+4916; 0 17995 TABLE DATA 3 public fruit_varieties postgres
+4915; 0 17981 TABLE DATA 3 public fruits postgres
+4914; 0 17964 TABLE DATA 3 public profiles postgres
+4936; 0 19167 TABLE DATA 3 public return_counters postgres
+4913; 0 17945 TABLE DATA 3 public shop_profile postgres
+4923; 0 18146 TABLE DATA 3 public stock_batches postgres
+4922; 0 18111 TABLE DATA 3 public stock_deliveries postgres
+4935; 0 18797 TABLE DATA 3 public stock_delivery_corrections postgres
+4934; 0 18558 TABLE DATA 3 public supplier_fruits postgres
+4920; 0 18078 TABLE DATA 3 public supplier_opening_balances postgres
+4933; 0 18415 TABLE DATA 3 public supplier_payment_allocations postgres
+4931; 0 18364 TABLE DATA 3 public supplier_payments postgres
+4932; 0 18389 TABLE DATA 3 public supplier_refunds postgres
+4917; 0 18017 TABLE DATA 3 public suppliers postgres
+4904; 0 17473 TABLE DATA 3 realtime schema_migrations supabase_admin
+4905; 0 17476 TABLE DATA 3 realtime subscription supabase_realtime_admin
+4910; 0 17609 TABLE DATA 3 storage bucket_lifecycle_states supabase_storage_admin
+4900; 0 17274 TABLE DATA 3 storage buckets supabase_storage_admin
+4907; 0 17494 TABLE DATA 3 storage buckets_analytics supabase_storage_admin
+4908; 0 17531 TABLE DATA 3 storage buckets_vectors supabase_storage_admin
+4911; 0 17637 TABLE DATA 3 storage lifecycle_abandoned_artifacts supabase_storage_admin
+4899; 0 17266 TABLE DATA 3 storage migrations supabase_storage_admin
+4901; 0 17284 TABLE DATA 3 storage objects supabase_storage_admin
+4902; 0 17333 TABLE DATA 3 storage s3_multipart_uploads supabase_storage_admin
+4903; 0 17347 TABLE DATA 3 storage s3_multipart_uploads_parts supabase_storage_admin
+4909; 0 17541 TABLE DATA 3 storage vector_indexes supabase_storage_admin
+4912; 0 17936 TABLE DATA 3 supabase_migrations schema_migrations postgres
+3859; 0 16608 TABLE DATA 3 vault secrets supabase_admin
+4985; 0 0 SEQUENCE SET 3 auth refresh_tokens_id_seq supabase_auth_admin
+4986; 0 0 SEQUENCE SET 3 realtime subscription_id_seq supabase_realtime_admin
+4257; 2606 16785 CONSTRAINT 4 auth mfa_amr_claims amr_id_pk supabase_auth_admin
+4226; 2606 16531 CONSTRAINT 4 auth audit_log_entries audit_log_entries_pkey supabase_auth_admin
+4313; 2606 17117 CONSTRAINT 4 auth custom_oauth_providers custom_oauth_providers_identifier_key supabase_auth_admin
+4315; 2606 17115 CONSTRAINT 4 auth custom_oauth_providers custom_oauth_providers_pkey supabase_auth_admin
+4280; 2606 16891 CONSTRAINT 4 auth flow_state flow_state_pkey supabase_auth_admin
+4235; 2606 16909 CONSTRAINT 4 auth identities identities_pkey supabase_auth_admin
+4237; 2606 16919 CONSTRAINT 4 auth identities identities_provider_id_provider_unique supabase_auth_admin
+4224; 2606 16524 CONSTRAINT 4 auth instances instances_pkey supabase_auth_admin
+4259; 2606 16778 CONSTRAINT 4 auth mfa_amr_claims mfa_amr_claims_session_id_authentication_method_pkey supabase_auth_admin
+4255; 2606 16766 CONSTRAINT 4 auth mfa_challenges mfa_challenges_pkey supabase_auth_admin
+4247; 2606 16959 CONSTRAINT 4 auth mfa_factors mfa_factors_last_challenged_at_key supabase_auth_admin
+4249; 2606 16753 CONSTRAINT 4 auth mfa_factors mfa_factors_pkey supabase_auth_admin
+4343; 2606 17227 CONSTRAINT 4 auth mfa_recovery_code_sets mfa_recovery_code_sets_mfa_factor_id_key supabase_auth_admin
+4345; 2606 17223 CONSTRAINT 4 auth mfa_recovery_code_sets mfa_recovery_code_sets_pkey supabase_auth_admin
+4347; 2606 17225 CONSTRAINT 4 auth mfa_recovery_code_sets mfa_recovery_code_sets_user_id_key supabase_auth_admin
+4349; 2606 17245 CONSTRAINT 4 auth mfa_recovery_codes mfa_recovery_codes_pkey supabase_auth_admin
+4294; 2606 17018 CONSTRAINT 4 auth oauth_authorizations oauth_authorizations_authorization_code_key supabase_auth_admin
+4296; 2606 17016 CONSTRAINT 4 auth oauth_authorizations oauth_authorizations_authorization_id_key supabase_auth_admin
+4298; 2606 17014 CONSTRAINT 4 auth oauth_authorizations oauth_authorizations_pkey supabase_auth_admin
+4308; 2606 17076 CONSTRAINT 4 auth oauth_client_states oauth_client_states_pkey supabase_auth_admin
+4291; 2606 16978 CONSTRAINT 4 auth oauth_clients oauth_clients_pkey supabase_auth_admin
+4302; 2606 17040 CONSTRAINT 4 auth oauth_consents oauth_consents_pkey supabase_auth_admin
+4304; 2606 17042 CONSTRAINT 4 auth oauth_consents oauth_consents_user_client_unique supabase_auth_admin
+4285; 2606 16944 CONSTRAINT 4 auth one_time_tokens one_time_tokens_pkey supabase_auth_admin
+4218; 2606 16514 CONSTRAINT 4 auth refresh_tokens refresh_tokens_pkey supabase_auth_admin
+4221; 2606 16695 CONSTRAINT 4 auth refresh_tokens refresh_tokens_token_unique supabase_auth_admin
+4269; 2606 16825 CONSTRAINT 4 auth saml_providers saml_providers_entity_id_key supabase_auth_admin
+4271; 2606 16823 CONSTRAINT 4 auth saml_providers saml_providers_pkey supabase_auth_admin
+4276; 2606 16839 CONSTRAINT 4 auth saml_relay_states saml_relay_states_pkey supabase_auth_admin
+4229; 2606 16537 CONSTRAINT 4 auth schema_migrations schema_migrations_pkey supabase_auth_admin
+4338; 2606 17204 CONSTRAINT 4 auth scim_tokens scim_tokens_pkey supabase_auth_admin
+4330; 2606 17174 CONSTRAINT 4 auth scim_users scim_users_pkey supabase_auth_admin
+4242; 2606 16716 CONSTRAINT 4 auth sessions sessions_pkey supabase_auth_admin
+4266; 2606 16806 CONSTRAINT 4 auth sso_domains sso_domains_pkey supabase_auth_admin
+4261; 2606 16797 CONSTRAINT 4 auth sso_providers sso_providers_pkey supabase_auth_admin
+4211; 2606 16879 CONSTRAINT 4 auth users users_phone_key supabase_auth_admin
+4213; 2606 16501 CONSTRAINT 4 auth users users_pkey supabase_auth_admin
+4323; 2606 17154 CONSTRAINT 4 auth webauthn_challenges webauthn_challenges_pkey supabase_auth_admin
+4319; 2606 17137 CONSTRAINT 4 auth webauthn_credentials webauthn_credentials_pkey supabase_auth_admin
+4467; 2606 18257 CONSTRAINT 4 public bill_item_batch_allocations biba_item_batch_uidx postgres
+4449; 2606 18186 CONSTRAINT 4 public bill_counters bill_counters_pkey postgres
+4469; 2606 18255 CONSTRAINT 4 public bill_item_batch_allocations bill_item_batch_allocations_pkey postgres
+4459; 2606 18229 CONSTRAINT 4 public bill_items bill_items_bill_line_uidx postgres
+4462; 2606 18231 CONSTRAINT 4 public bill_items bill_items_id_fruit_variety_uidx postgres
+4464; 2606 18227 CONSTRAINT 4 public bill_items bill_items_pkey postgres
+4521; 2606 19222 CONSTRAINT 4 public bill_return_items bill_return_items_pkey postgres
+4512; 2606 19191 CONSTRAINT 4 public bill_returns bill_returns_idempotency_key_key postgres
+4514; 2606 19187 CONSTRAINT 4 public bill_returns bill_returns_pkey postgres
+4516; 2606 19189 CONSTRAINT 4 public bill_returns bill_returns_return_no_key postgres
+4451; 2606 18205 CONSTRAINT 4 public bills bills_bill_no_key postgres
+4456; 2606 18203 CONSTRAINT 4 public bills bills_pkey postgres
+4426; 2606 18070 CONSTRAINT 4 public customer_opening_balances customer_opening_balances_pkey postgres
+4485; 2606 18336 CONSTRAINT 4 public customer_payment_allocations customer_payment_allocations_pkey postgres
+4474; 2606 18287 CONSTRAINT 4 public customer_payments customer_payments_pkey postgres
+4478; 2606 18308 CONSTRAINT 4 public customer_refunds customer_refunds_pkey postgres
+4422; 2606 18049 CONSTRAINT 4 public customers customers_pkey postgres
+4432; 2606 18110 CONSTRAINT 4 public delivery_counters delivery_counters_pkey postgres
+4526; 2606 19292 CONSTRAINT 4 public expenses expenses_pkey postgres
+4412; 2606 18009 CONSTRAINT 4 public fruit_varieties fruit_varieties_id_fruit_uidx postgres
+4414; 2606 18007 CONSTRAINT 4 public fruit_varieties fruit_varieties_pkey postgres
+4408; 2606 17992 CONSTRAINT 4 public fruits fruits_pkey postgres
+4404; 2606 17972 CONSTRAINT 4 public profiles profiles_pkey postgres
+4510; 2606 19172 CONSTRAINT 4 public return_counters return_counters_pkey postgres
+4402; 2606 17963 CONSTRAINT 4 public shop_profile shop_profile_pkey postgres
+4443; 2606 18159 CONSTRAINT 4 public stock_batches stock_batches_delivery_line_uidx postgres
+4445; 2606 18161 CONSTRAINT 4 public stock_batches stock_batches_id_fruit_variety_uidx postgres
+4447; 2606 18157 CONSTRAINT 4 public stock_batches stock_batches_pkey postgres
+4435; 2606 18130 CONSTRAINT 4 public stock_deliveries stock_deliveries_delivery_no_key postgres
+4438; 2606 18128 CONSTRAINT 4 public stock_deliveries stock_deliveries_pkey postgres
+4508; 2606 18811 CONSTRAINT 4 public stock_delivery_corrections stock_delivery_corrections_pkey postgres
+4505; 2606 18563 CONSTRAINT 4 public supplier_fruits supplier_fruits_pkey postgres
+4430; 2606 18091 CONSTRAINT 4 public supplier_opening_balances supplier_opening_balances_pkey postgres
+4502; 2606 18428 CONSTRAINT 4 public supplier_payment_allocations supplier_payment_allocations_pkey postgres
+4489; 2606 18380 CONSTRAINT 4 public supplier_payments supplier_payments_pkey postgres
+4493; 2606 18402 CONSTRAINT 4 public supplier_refunds supplier_refunds_delivery_id_key postgres
+4495; 2606 18400 CONSTRAINT 4 public supplier_refunds supplier_refunds_pkey postgres
+4418; 2606 18028 CONSTRAINT 4 public suppliers suppliers_pkey postgres
+4109; 2606 17503 CHECK CONSTRAINT 4 realtime messages messages_payload_exclusive supabase_realtime_admin
+4375; 2606 17505 CONSTRAINT 4 realtime messages messages_pkey supabase_realtime_admin
+4381; 2606 17509 CONSTRAINT 4 realtime subscription pk_subscription supabase_realtime_admin
+4378; 2606 17511 CONSTRAINT 4 realtime schema_migrations schema_migrations_pkey supabase_admin
+4393; 2606 17621 CONSTRAINT 4 storage bucket_lifecycle_states bucket_lifecycle_states_pkey supabase_storage_admin
+4384; 2606 17564 CONSTRAINT 4 storage buckets_analytics buckets_analytics_pkey supabase_storage_admin
+4357; 2606 17282 CONSTRAINT 4 storage buckets buckets_pkey supabase_storage_admin
+4387; 2606 17540 CONSTRAINT 4 storage buckets_vectors buckets_vectors_pkey supabase_storage_admin
+4396; 2606 17644 CONSTRAINT 4 storage lifecycle_abandoned_artifacts lifecycle_abandoned_artifacts_pkey supabase_storage_admin
+4352; 2606 17273 CONSTRAINT 4 storage migrations migrations_name_key supabase_storage_admin
+4354; 2606 17271 CONSTRAINT 4 storage migrations migrations_pkey supabase_storage_admin
+4368; 2606 17294 CONSTRAINT 4 storage objects objects_pkey supabase_storage_admin
+4373; 2606 17356 CONSTRAINT 4 storage s3_multipart_uploads_parts s3_multipart_uploads_parts_pkey supabase_storage_admin
+4371; 2606 17341 CONSTRAINT 4 storage s3_multipart_uploads s3_multipart_uploads_pkey supabase_storage_admin
+4390; 2606 17550 CONSTRAINT 4 storage vector_indexes vector_indexes_pkey supabase_storage_admin
+4398; 2606 17944 CONSTRAINT 4 supabase_migrations schema_migrations schema_migrations_idempotency_key_key postgres
+4400; 2606 17942 CONSTRAINT 4 supabase_migrations schema_migrations schema_migrations_pkey postgres
+4227; 1259 16532 INDEX 4 auth audit_logs_instance_id_idx supabase_auth_admin
+4197; 1259 16705 INDEX 4 auth confirmation_token_idx supabase_auth_admin
+4309; 1259 17121 INDEX 4 auth custom_oauth_providers_created_at_idx supabase_auth_admin
+4310; 1259 17120 INDEX 4 auth custom_oauth_providers_enabled_idx supabase_auth_admin
+4311; 1259 17118 INDEX 4 auth custom_oauth_providers_identifier_idx supabase_auth_admin
+4316; 1259 17119 INDEX 4 auth custom_oauth_providers_provider_type_idx supabase_auth_admin
+4198; 1259 16707 INDEX 4 auth email_change_token_current_idx supabase_auth_admin
+4199; 1259 16708 INDEX 4 auth email_change_token_new_idx supabase_auth_admin
+4245; 1259 16787 INDEX 4 auth factor_id_created_at_idx supabase_auth_admin
+4278; 1259 16895 INDEX 4 auth flow_state_created_at_idx supabase_auth_admin
+4233; 1259 16875 INDEX 4 auth identities_email_idx supabase_auth_admin
+4987; 0 0 COMMENT 1 auth INDEX identities_email_idx supabase_auth_admin
+4238; 1259 16702 INDEX 4 auth identities_user_id_idx supabase_auth_admin
+4281; 1259 16892 INDEX 4 auth idx_auth_code supabase_auth_admin
+4306; 1259 17077 INDEX 4 auth idx_oauth_client_states_created_at supabase_auth_admin
+4282; 1259 16893 INDEX 4 auth idx_user_id_auth_method supabase_auth_admin
+4200; 1259 17254 INDEX 4 auth idx_users_created_at_desc supabase_auth_admin
+4201; 1259 17253 INDEX 4 auth idx_users_email supabase_auth_admin
+4202; 1259 17255 INDEX 4 auth idx_users_last_sign_in_at_desc supabase_auth_admin
+4203; 1259 17256 INDEX 4 auth idx_users_name supabase_auth_admin
+4253; 1259 16898 INDEX 4 auth mfa_challenge_created_at_idx supabase_auth_admin
+4250; 1259 16759 INDEX 4 auth mfa_factors_user_friendly_name_unique supabase_auth_admin
+4251; 1259 16904 INDEX 4 auth mfa_factors_user_id_idx supabase_auth_admin
+4350; 1259 17251 INDEX 4 auth mfa_recovery_codes_set_id_idx supabase_auth_admin
+4292; 1259 17029 INDEX 4 auth oauth_auth_pending_exp_idx supabase_auth_admin
+4289; 1259 16982 INDEX 4 auth oauth_clients_deleted_at_idx supabase_auth_admin
+4299; 1259 17055 INDEX 4 auth oauth_consents_active_client_idx supabase_auth_admin
+4300; 1259 17053 INDEX 4 auth oauth_consents_active_user_client_idx supabase_auth_admin
+4305; 1259 17054 INDEX 4 auth oauth_consents_user_order_idx supabase_auth_admin
+4283; 1259 17252 INDEX 4 auth one_time_tokens_link_token_hash_hash_idx supabase_auth_admin
+4286; 1259 16951 INDEX 4 auth one_time_tokens_relates_to_hash_idx supabase_auth_admin
+4287; 1259 16950 INDEX 4 auth one_time_tokens_token_hash_hash_idx supabase_auth_admin
+4288; 1259 16952 INDEX 4 auth one_time_tokens_user_id_token_type_key supabase_auth_admin
+4204; 1259 16709 INDEX 4 auth reauthentication_token_idx supabase_auth_admin
+4205; 1259 16706 INDEX 4 auth recovery_token_idx supabase_auth_admin
+4214; 1259 16515 INDEX 4 auth refresh_tokens_instance_id_idx supabase_auth_admin
+4215; 1259 16516 INDEX 4 auth refresh_tokens_instance_id_user_id_idx supabase_auth_admin
+4216; 1259 16701 INDEX 4 auth refresh_tokens_parent_idx supabase_auth_admin
+4219; 1259 16789 INDEX 4 auth refresh_tokens_session_id_revoked_idx supabase_auth_admin
+4222; 1259 16894 INDEX 4 auth refresh_tokens_updated_at_idx supabase_auth_admin
+4272; 1259 16831 INDEX 4 auth saml_providers_sso_provider_id_idx supabase_auth_admin
+4273; 1259 16896 INDEX 4 auth saml_relay_states_created_at_idx supabase_auth_admin
+4274; 1259 16846 INDEX 4 auth saml_relay_states_for_email_idx supabase_auth_admin
+4277; 1259 16845 INDEX 4 auth saml_relay_states_sso_provider_id_idx supabase_auth_admin
+4336; 1259 17212 INDEX 4 auth scim_tokens_expires_at_idx supabase_auth_admin
+4339; 1259 17213 INDEX 4 auth scim_tokens_revoked_at_idx supabase_auth_admin
+4340; 1259 17211 INDEX 4 auth scim_tokens_sso_provider_id_idx supabase_auth_admin
+4341; 1259 17210 INDEX 4 auth scim_tokens_token_hash_key supabase_auth_admin
+4325; 1259 17190 INDEX 4 auth scim_users_created_at_idx supabase_auth_admin
+4326; 1259 17193 INDEX 4 auth scim_users_deleted_at_idx supabase_auth_admin
+4327; 1259 17186 INDEX 4 auth scim_users_external_id_key supabase_auth_admin
+4328; 1259 17188 INDEX 4 auth scim_users_id_idx supabase_auth_admin
+4331; 1259 17192 INDEX 4 auth scim_users_sso_provider_id_idx supabase_auth_admin
+4332; 1259 17191 INDEX 4 auth scim_users_updated_at_idx supabase_auth_admin
+4333; 1259 17187 INDEX 4 auth scim_users_user_id_idx supabase_auth_admin
+4334; 1259 17189 INDEX 4 auth scim_users_user_name_idx supabase_auth_admin
+4335; 1259 17185 INDEX 4 auth scim_users_user_name_key supabase_auth_admin
+4239; 1259 16897 INDEX 4 auth sessions_not_after_idx supabase_auth_admin
+4240; 1259 17067 INDEX 4 auth sessions_oauth_client_id_idx supabase_auth_admin
+4243; 1259 16788 INDEX 4 auth sessions_user_id_idx supabase_auth_admin
+4264; 1259 16813 INDEX 4 auth sso_domains_domain_idx supabase_auth_admin
+4267; 1259 16812 INDEX 4 auth sso_domains_sso_provider_id_idx supabase_auth_admin
+4262; 1259 16798 INDEX 4 auth sso_providers_resource_id_idx supabase_auth_admin
+4263; 1259 16960 INDEX 4 auth sso_providers_resource_id_pattern_idx supabase_auth_admin
+4252; 1259 16957 INDEX 4 auth unique_phone_factor_per_user supabase_auth_admin
+4244; 1259 16786 INDEX 4 auth user_id_created_at_idx supabase_auth_admin
+4206; 1259 16866 INDEX 4 auth users_email_partial_key supabase_auth_admin
+4988; 0 0 COMMENT 1 auth INDEX users_email_partial_key supabase_auth_admin
+4207; 1259 16703 INDEX 4 auth users_instance_id_email_idx supabase_auth_admin
+4208; 1259 16505 INDEX 4 auth users_instance_id_idx supabase_auth_admin
+4209; 1259 16921 INDEX 4 auth users_is_anonymous_idx supabase_auth_admin
+4321; 1259 17161 INDEX 4 auth webauthn_challenges_expires_at_idx supabase_auth_admin
+4324; 1259 17160 INDEX 4 auth webauthn_challenges_user_id_idx supabase_auth_admin
+4317; 1259 17143 INDEX 4 auth webauthn_credentials_credential_id_key supabase_auth_admin
+4320; 1259 17144 INDEX 4 auth webauthn_credentials_user_id_idx supabase_auth_admin
+4465; 1259 18268 INDEX 4 public biba_batch_idx postgres
+4457; 1259 18247 INDEX 4 public bill_items_bill_idx postgres
+4460; 1259 18248 INDEX 4 public bill_items_fruit_variety_idx postgres
+4452; 1259 18213 INDEX 4 public bills_customer_status_idx postgres
+4453; 1259 18212 INDEX 4 public bills_date_status_idx postgres
+4454; 1259 18211 INDEX 4 public bills_idempotency_uidx postgres
+4423; 1259 18077 INDEX 4 public cob_customer_status_idx postgres
+4424; 1259 18076 INDEX 4 public cob_one_active_per_customer_uidx postgres
+4479; 1259 18357 INDEX 4 public cpa_active_payment_bill_uidx postgres
+4480; 1259 18358 INDEX 4 public cpa_active_payment_ob_uidx postgres
+4481; 1259 18359 INDEX 4 public cpa_bill_status_idx postgres
+4482; 1259 18360 INDEX 4 public cpa_ob_status_idx postgres
+4483; 1259 18361 INDEX 4 public cpa_payment_status_idx postgres
+4470; 1259 18295 INDEX 4 public customer_payments_customer_status_idx postgres
+4471; 1259 18294 INDEX 4 public customer_payments_date_status_mode_idx postgres
+4472; 1259 18293 INDEX 4 public customer_payments_idempotency_uidx postgres
+4475; 1259 18322 INDEX 4 public customer_refunds_customer_idx postgres
+4476; 1259 18321 INDEX 4 public customer_refunds_date_mode_idx postgres
+4419; 1259 18051 INDEX 4 public customers_active_idx postgres
+4420; 1259 18050 INDEX 4 public customers_name_lower_uidx postgres
+4409; 1259 18016 INDEX 4 public fruit_varieties_fruit_active_idx postgres
+4410; 1259 18015 INDEX 4 public fruit_varieties_fruit_name_lower_uidx postgres
+4405; 1259 17994 INDEX 4 public fruits_active_idx postgres
+4406; 1259 17993 INDEX 4 public fruits_name_lower_uidx postgres
+4522; 1259 19250 INDEX 4 public idx_bill_return_items_batch_id postgres
+4523; 1259 19249 INDEX 4 public idx_bill_return_items_item_id postgres
+4524; 1259 19248 INDEX 4 public idx_bill_return_items_return_id postgres
+4517; 1259 19207 INDEX 4 public idx_bill_returns_bill_id postgres
+4518; 1259 19208 INDEX 4 public idx_bill_returns_customer_id postgres
+4519; 1259 19209 INDEX 4 public idx_bill_returns_date postgres
+4527; 1259 19299 INDEX 4 public idx_expenses_category postgres
+4528; 1259 19298 INDEX 4 public idx_expenses_date postgres
+4529; 1259 19300 INDEX 4 public idx_expenses_payment_method postgres
+4427; 1259 18097 INDEX 4 public sob_one_active_per_supplier_uidx postgres
+4428; 1259 18098 INDEX 4 public sob_supplier_status_idx postgres
+4497; 1259 18454 INDEX 4 public spa_delivery_status_idx postgres
+4498; 1259 18455 INDEX 4 public spa_ob_status_idx postgres
+4499; 1259 18456 INDEX 4 public spa_payment_status_idx postgres
+4500; 1259 18457 INDEX 4 public spa_reallocated_from_idx postgres
+4440; 1259 18178 INDEX 4 public stock_batches_available_idx postgres
+4441; 1259 18177 INDEX 4 public stock_batches_delivery_idx postgres
+4433; 1259 18145 INDEX 4 public stock_deliveries_date_status_idx postgres
+4436; 1259 18143 INDEX 4 public stock_deliveries_idempotency_uidx postgres
+4439; 1259 18144 INDEX 4 public stock_deliveries_supplier_status_date_idx postgres
+4506; 1259 18822 INDEX 4 public stock_delivery_corrections_delivery_idx postgres
+4503; 1259 18574 INDEX 4 public supplier_fruits_fruit_idx postgres
+4486; 1259 18388 INDEX 4 public supplier_payments_date_status_mode_idx postgres
+4487; 1259 18386 INDEX 4 public supplier_payments_idempotency_uidx postgres
+4490; 1259 18387 INDEX 4 public supplier_payments_supplier_status_idx postgres
+4491; 1259 18414 INDEX 4 public supplier_refunds_date_mode_idx postgres
+4496; 1259 18413 INDEX 4 public supplier_refunds_supplier_idx postgres
+4415; 1259 18586 INDEX 4 public suppliers_active_idx postgres
+4416; 1259 18036 INDEX 4 public suppliers_name_lower_uidx postgres
+4379; 1259 17512 INDEX 4 realtime ix_realtime_subscription_entity supabase_realtime_admin
+4376; 1259 17513 INDEX 4 realtime messages_replay_index supabase_realtime_admin
+4382; 1259 17514 INDEX 4 realtime subscription_subscription_id_entity_filters_hash_key supabase_realtime_admin
+4355; 1259 17283 INDEX 4 storage bname supabase_storage_admin
+4391; 1259 17627 INDEX 4 storage bucket_lifecycle_states_due_idx supabase_storage_admin
+4385; 1259 17565 INDEX 4 storage buckets_analytics_unique_name_idx supabase_storage_admin
+4369; 1259 17367 INDEX 4 storage idx_multipart_uploads_list supabase_storage_admin
+4358; 1259 17332 INDEX 4 storage idx_objects_bucket_id_name supabase_storage_admin
+4359; 1259 17573 INDEX 4 storage idx_objects_bucket_id_name_lower supabase_storage_admin
+4360; 1259 17587 INDEX 4 storage idx_objects_current_version supabase_storage_admin
+4361; 1259 17606 INDEX 4 storage idx_objects_delete_markers supabase_storage_admin
+4362; 1259 17588 INDEX 4 storage idx_objects_null_version supabase_storage_admin
+4394; 1259 17645 INDEX 4 storage lifecycle_abandoned_artifacts_attempted_at_idx supabase_storage_admin
+4363; 1259 17301 INDEX 4 storage name_prefix_search supabase_storage_admin
+4364; 1259 17629 INDEX 4 storage objects_archived_due_idx supabase_storage_admin
+4365; 1259 17628 INDEX 4 storage objects_archived_order_uq supabase_storage_admin
+4366; 1259 17586 INDEX 4 storage objects_bucket_id_name_version_key supabase_storage_admin
+4388; 1259 17556 INDEX 4 storage vector_indexes_name_bucket_id_idx supabase_storage_admin
+4621; 2620 18056 TRIGGER 4 public customers trg_customers_updated_at postgres
+4618; 2620 18054 TRIGGER 4 public fruit_varieties trg_fruit_varieties_updated_at postgres
+4617; 2620 18053 TRIGGER 4 public fruits trg_fruits_updated_at postgres
+4624; 2620 18588 TRIGGER 4 public supplier_fruits trg_prevent_supplier_fruits_supplier_id_mutation postgres
+4616; 2620 18052 TRIGGER 4 public shop_profile trg_shop_profile_updated_at postgres
+4625; 2620 18593 TRIGGER 4 public supplier_fruits trg_supplier_must_have_fruits_junction postgres
+4619; 2620 18591 TRIGGER 4 public suppliers trg_supplier_must_have_fruits_suppliers postgres
+4620; 2620 18055 TRIGGER 4 public suppliers trg_suppliers_updated_at postgres
+4622; 2620 18363 TRIGGER 4 public customer_payment_allocations trg_validate_customer_payment_allocation postgres
+4623; 2620 18459 TRIGGER 4 public supplier_payment_allocations trg_validate_supplier_payment_allocation postgres
+4615; 2620 17515 TRIGGER 4 realtime subscription tr_check_filters supabase_realtime_admin
+4604; 2620 17463 TRIGGER 4 storage buckets enforce_bucket_name_length_trigger supabase_storage_admin
+4605; 2620 17608 TRIGGER 4 storage buckets enforce_versioning_status_transition supabase_storage_admin
+4606; 2620 17631 TRIGGER 4 storage buckets protect_active_lifecycle_states supabase_storage_admin
+4607; 2620 17594 TRIGGER 4 storage buckets protect_bucket_control_insert supabase_storage_admin
+4608; 2620 17595 TRIGGER 4 storage buckets protect_bucket_control_update supabase_storage_admin
+4609; 2620 17596 TRIGGER 4 storage buckets protect_bucket_control_update_role supabase_storage_admin
+4610; 2620 17575 TRIGGER 4 storage buckets protect_buckets_delete supabase_storage_admin
+4613; 2620 17576 TRIGGER 4 storage objects protect_objects_delete supabase_storage_admin
+4614; 2620 17320 TRIGGER 4 storage objects update_objects_updated_at supabase_storage_admin
+4611; 2620 17635 TRIGGER 4 storage buckets wake_lifecycle_on_policy_write supabase_storage_admin
+4612; 2620 17634 TRIGGER 4 storage buckets wake_lifecycle_on_versioning_enable supabase_storage_admin
+4531; 2606 16689 FK CONSTRAINT 4 auth identities identities_user_id_fkey supabase_auth_admin
+4536; 2606 16779 FK CONSTRAINT 4 auth mfa_amr_claims mfa_amr_claims_session_id_fkey supabase_auth_admin
+4535; 2606 16767 FK CONSTRAINT 4 auth mfa_challenges mfa_challenges_auth_factor_id_fkey supabase_auth_admin
+4534; 2606 16754 FK CONSTRAINT 4 auth mfa_factors mfa_factors_user_id_fkey supabase_auth_admin
+4551; 2606 17233 FK CONSTRAINT 4 auth mfa_recovery_code_sets mfa_recovery_code_sets_mfa_factor_id_fkey supabase_auth_admin
+4552; 2606 17228 FK CONSTRAINT 4 auth mfa_recovery_code_sets mfa_recovery_code_sets_user_id_fkey supabase_auth_admin
+4553; 2606 17246 FK CONSTRAINT 4 auth mfa_recovery_codes mfa_recovery_codes_mfa_recovery_code_set_id_fkey supabase_auth_admin
+4542; 2606 17019 FK CONSTRAINT 4 auth oauth_authorizations oauth_authorizations_client_id_fkey supabase_auth_admin
+4543; 2606 17024 FK CONSTRAINT 4 auth oauth_authorizations oauth_authorizations_user_id_fkey supabase_auth_admin
+4544; 2606 17048 FK CONSTRAINT 4 auth oauth_consents oauth_consents_client_id_fkey supabase_auth_admin
+4545; 2606 17043 FK CONSTRAINT 4 auth oauth_consents oauth_consents_user_id_fkey supabase_auth_admin
+4541; 2606 16945 FK CONSTRAINT 4 auth one_time_tokens one_time_tokens_user_id_fkey supabase_auth_admin
+4530; 2606 16722 FK CONSTRAINT 4 auth refresh_tokens refresh_tokens_session_id_fkey supabase_auth_admin
+4538; 2606 16826 FK CONSTRAINT 4 auth saml_providers saml_providers_sso_provider_id_fkey supabase_auth_admin
+4539; 2606 16899 FK CONSTRAINT 4 auth saml_relay_states saml_relay_states_flow_state_id_fkey supabase_auth_admin
+4540; 2606 16840 FK CONSTRAINT 4 auth saml_relay_states saml_relay_states_sso_provider_id_fkey supabase_auth_admin
+4550; 2606 17205 FK CONSTRAINT 4 auth scim_tokens scim_tokens_sso_provider_id_fkey supabase_auth_admin
+4548; 2606 17175 FK CONSTRAINT 4 auth scim_users scim_users_sso_provider_id_fkey supabase_auth_admin
+4549; 2606 17180 FK CONSTRAINT 4 auth scim_users scim_users_user_id_fkey supabase_auth_admin
+4532; 2606 17062 FK CONSTRAINT 4 auth sessions sessions_oauth_client_id_fkey supabase_auth_admin
+4533; 2606 16717 FK CONSTRAINT 4 auth sessions sessions_user_id_fkey supabase_auth_admin
+4537; 2606 16807 FK CONSTRAINT 4 auth sso_domains sso_domains_sso_provider_id_fkey supabase_auth_admin
+4547; 2606 17155 FK CONSTRAINT 4 auth webauthn_challenges webauthn_challenges_user_id_fkey supabase_auth_admin
+4546; 2606 17138 FK CONSTRAINT 4 auth webauthn_credentials webauthn_credentials_user_id_fkey supabase_auth_admin
+4574; 2606 18263 FK CONSTRAINT 4 public bill_item_batch_allocations biba_batch_fkey postgres
+4575; 2606 18258 FK CONSTRAINT 4 public bill_item_batch_allocations biba_item_fkey postgres
+4571; 2606 18232 FK CONSTRAINT 4 public bill_items bill_items_bill_id_fkey postgres
+4572; 2606 18237 FK CONSTRAINT 4 public bill_items bill_items_fruit_id_fkey postgres
+4573; 2606 18242 FK CONSTRAINT 4 public bill_items bill_items_variety_fruit_fkey postgres
+4598; 2606 19233 FK CONSTRAINT 4 public bill_return_items bill_return_items_batch_id_fkey postgres
+4599; 2606 19228 FK CONSTRAINT 4 public bill_return_items bill_return_items_bill_item_id_fkey postgres
+4600; 2606 19238 FK CONSTRAINT 4 public bill_return_items bill_return_items_fruit_id_fkey postgres
+4601; 2606 19223 FK CONSTRAINT 4 public bill_return_items bill_return_items_return_id_fkey postgres
+4602; 2606 19243 FK CONSTRAINT 4 public bill_return_items bill_return_items_variety_id_fkey postgres
+4595; 2606 19192 FK CONSTRAINT 4 public bill_returns bill_returns_bill_id_fkey postgres
+4596; 2606 19197 FK CONSTRAINT 4 public bill_returns bill_returns_customer_id_fkey postgres
+4597; 2606 19202 FK CONSTRAINT 4 public bill_returns bill_returns_refund_id_fkey postgres
+4570; 2606 18206 FK CONSTRAINT 4 public bills bills_customer_id_fkey postgres
+4563; 2606 18071 FK CONSTRAINT 4 public customer_opening_balances customer_opening_balances_customer_id_fkey postgres
+4579; 2606 18342 FK CONSTRAINT 4 public customer_payment_allocations customer_payment_allocations_bill_id_fkey postgres
+4580; 2606 18337 FK CONSTRAINT 4 public customer_payment_allocations customer_payment_allocations_customer_payment_id_fkey postgres
+4581; 2606 18347 FK CONSTRAINT 4 public customer_payment_allocations customer_payment_allocations_opening_balance_id_fkey postgres
+4582; 2606 18352 FK CONSTRAINT 4 public customer_payment_allocations customer_payment_allocations_refund_id_fkey postgres
+4576; 2606 18288 FK CONSTRAINT 4 public customer_payments customer_payments_customer_id_fkey postgres
+4577; 2606 18311 FK CONSTRAINT 4 public customer_refunds customer_refunds_bill_id_fkey postgres
+4578; 2606 18316 FK CONSTRAINT 4 public customer_refunds customer_refunds_customer_id_fkey postgres
+4603; 2606 19293 FK CONSTRAINT 4 public expenses expenses_created_by_fkey postgres
+4561; 2606 18010 FK CONSTRAINT 4 public fruit_varieties fruit_varieties_fruit_id_fkey postgres
+4560; 2606 17973 FK CONSTRAINT 4 public profiles profiles_user_id_fkey postgres
+4567; 2606 18576 FK CONSTRAINT 4 public stock_batches stock_batches_delivery_fkey postgres
+4568; 2606 18162 FK CONSTRAINT 4 public stock_batches stock_batches_fruit_id_fkey postgres
+4569; 2606 18172 FK CONSTRAINT 4 public stock_batches stock_batches_variety_fruit_fkey postgres
+4565; 2606 18133 FK CONSTRAINT 4 public stock_deliveries stock_deliveries_fruit_id_fkey postgres
+4566; 2606 18581 FK CONSTRAINT 4 public stock_deliveries stock_deliveries_supplier_fkey postgres
+4593; 2606 18817 FK CONSTRAINT 4 public stock_delivery_corrections stock_delivery_corrections_corrected_by_fkey postgres
+4594; 2606 18812 FK CONSTRAINT 4 public stock_delivery_corrections stock_delivery_corrections_delivery_id_fkey postgres
+4591; 2606 18569 FK CONSTRAINT 4 public supplier_fruits supplier_fruits_fruit_id_fkey postgres
+4592; 2606 18564 FK CONSTRAINT 4 public supplier_fruits supplier_fruits_supplier_id_fkey postgres
+4564; 2606 18092 FK CONSTRAINT 4 public supplier_opening_balances supplier_opening_balances_supplier_id_fkey postgres
+4586; 2606 18434 FK CONSTRAINT 4 public supplier_payment_allocations supplier_payment_allocations_delivery_id_fkey postgres
+4587; 2606 18439 FK CONSTRAINT 4 public supplier_payment_allocations supplier_payment_allocations_opening_balance_id_fkey postgres
+4588; 2606 18449 FK CONSTRAINT 4 public supplier_payment_allocations supplier_payment_allocations_reallocated_from_id_fkey postgres
+4589; 2606 18444 FK CONSTRAINT 4 public supplier_payment_allocations supplier_payment_allocations_refund_id_fkey postgres
+4590; 2606 18429 FK CONSTRAINT 4 public supplier_payment_allocations supplier_payment_allocations_supplier_payment_id_fkey postgres
+4583; 2606 18381 FK CONSTRAINT 4 public supplier_payments supplier_payments_supplier_id_fkey postgres
+4584; 2606 18403 FK CONSTRAINT 4 public supplier_refunds supplier_refunds_delivery_id_fkey postgres
+4585; 2606 18408 FK CONSTRAINT 4 public supplier_refunds supplier_refunds_supplier_id_fkey postgres
+4562; 2606 18031 FK CONSTRAINT 4 public suppliers suppliers_fruit_id_fkey postgres
+4559; 2606 17622 FK CONSTRAINT 4 storage bucket_lifecycle_states bucket_lifecycle_states_bucket_id_fkey supabase_storage_admin
+4554; 2606 17295 FK CONSTRAINT 4 storage objects objects_bucketId_fkey supabase_storage_admin
+4555; 2606 17342 FK CONSTRAINT 4 storage s3_multipart_uploads s3_multipart_uploads_bucket_id_fkey supabase_storage_admin
+4556; 2606 17362 FK CONSTRAINT 4 storage s3_multipart_uploads_parts s3_multipart_uploads_parts_bucket_id_fkey supabase_storage_admin
+4557; 2606 17357 FK CONSTRAINT 4 storage s3_multipart_uploads_parts s3_multipart_uploads_parts_upload_id_fkey supabase_storage_admin
+4558; 2606 17551 FK CONSTRAINT 4 storage vector_indexes vector_indexes_bucket_id_fkey supabase_storage_admin
+4783; 0 16525 ROW SECURITY 4 auth audit_log_entries supabase_auth_admin
+4794; 0 16885 ROW SECURITY 4 auth flow_state supabase_auth_admin
+4785; 0 16682 ROW SECURITY 4 auth identities supabase_auth_admin
+4782; 0 16518 ROW SECURITY 4 auth instances supabase_auth_admin
+4789; 0 16772 ROW SECURITY 4 auth mfa_amr_claims supabase_auth_admin
+4788; 0 16760 ROW SECURITY 4 auth mfa_challenges supabase_auth_admin
+4787; 0 16747 ROW SECURITY 4 auth mfa_factors supabase_auth_admin
+4795; 0 16935 ROW SECURITY 4 auth one_time_tokens supabase_auth_admin
+4781; 0 16507 ROW SECURITY 4 auth refresh_tokens supabase_auth_admin
+4792; 0 16814 ROW SECURITY 4 auth saml_providers supabase_auth_admin
+4793; 0 16832 ROW SECURITY 4 auth saml_relay_states supabase_auth_admin
+4784; 0 16533 ROW SECURITY 4 auth schema_migrations supabase_auth_admin
+4786; 0 16712 ROW SECURITY 4 auth sessions supabase_auth_admin
+4791; 0 16799 ROW SECURITY 4 auth sso_domains supabase_auth_admin
+4790; 0 16790 ROW SECURITY 4 auth sso_providers supabase_auth_admin
+4780; 0 16495 ROW SECURITY 4 auth users supabase_auth_admin
+4855; 3256 18483 POLICY 4 public bill_item_batch_allocations biba_select postgres
+4818; 0 18179 ROW SECURITY 4 public bill_counters postgres
+4821; 0 18249 ROW SECURITY 4 public bill_item_batch_allocations postgres
+4820; 0 18214 ROW SECURITY 4 public bill_items postgres
+4854; 3256 18482 POLICY 4 public bill_items bill_items_select postgres
+4832; 0 19211 ROW SECURITY 4 public bill_return_items postgres
+4865; 3256 19251 POLICY 4 public bill_return_items bill_return_items_select postgres
+4831; 0 19173 ROW SECURITY 4 public bill_returns postgres
+4864; 3256 19210 POLICY 4 public bill_returns bill_returns_select postgres
+4819; 0 18187 ROW SECURITY 4 public bills postgres
+4853; 3256 18481 POLICY 4 public bills bills_select postgres
+4849; 3256 18477 POLICY 4 public customer_opening_balances cob_select postgres
+4858; 3256 18486 POLICY 4 public customer_payment_allocations cpa_select postgres
+4813; 0 18057 ROW SECURITY 4 public customer_opening_balances postgres
+4824; 0 18323 ROW SECURITY 4 public customer_payment_allocations postgres
+4822; 0 18269 ROW SECURITY 4 public customer_payments postgres
+4856; 3256 18484 POLICY 4 public customer_payments customer_payments_select postgres
+4823; 0 18296 ROW SECURITY 4 public customer_refunds postgres
+4857; 3256 18485 POLICY 4 public customer_refunds customer_refunds_select postgres
+4812; 0 18038 ROW SECURITY 4 public customers postgres
+4847; 3256 18475 POLICY 4 public customers customers_insert postgres
+4848; 3256 18474 POLICY 4 public customers customers_select postgres
+4846; 3256 18476 POLICY 4 public customers customers_update postgres
+4815; 0 18103 ROW SECURITY 4 public delivery_counters postgres
+4833; 0 19279 ROW SECURITY 4 public expenses postgres
+4866; 3256 19309 POLICY 4 public expenses expenses_delete postgres
+4868; 3256 19307 POLICY 4 public expenses expenses_insert postgres
+4869; 3256 19306 POLICY 4 public expenses expenses_select postgres
+4867; 3256 19308 POLICY 4 public expenses expenses_update postgres
+4810; 0 17995 ROW SECURITY 4 public fruit_varieties postgres
+4841; 3256 18469 POLICY 4 public fruit_varieties fruit_varieties_insert postgres
+4842; 3256 18468 POLICY 4 public fruit_varieties fruit_varieties_select postgres
+4840; 3256 18470 POLICY 4 public fruit_varieties fruit_varieties_update postgres
+4809; 0 17981 ROW SECURITY 4 public fruits postgres
+4838; 3256 18466 POLICY 4 public fruits fruits_insert postgres
+4839; 3256 18465 POLICY 4 public fruits fruits_select postgres
+4837; 3256 18467 POLICY 4 public fruits fruits_update postgres
+4808; 0 17964 ROW SECURITY 4 public profiles postgres
+4836; 3256 18462 POLICY 4 public profiles profiles_select_own postgres
+4830; 0 19167 ROW SECURITY 4 public return_counters postgres
+4807; 0 17945 ROW SECURITY 4 public shop_profile postgres
+4835; 3256 18463 POLICY 4 public shop_profile shop_profile_select postgres
+4834; 3256 18464 POLICY 4 public shop_profile shop_profile_update postgres
+4850; 3256 18478 POLICY 4 public supplier_opening_balances sob_select postgres
+4861; 3256 18489 POLICY 4 public supplier_payment_allocations spa_select postgres
+4817; 0 18146 ROW SECURITY 4 public stock_batches postgres
+4852; 3256 18480 POLICY 4 public stock_batches stock_batches_select postgres
+4816; 0 18111 ROW SECURITY 4 public stock_deliveries postgres
+4851; 3256 18479 POLICY 4 public stock_deliveries stock_deliveries_select postgres
+4829; 0 18797 ROW SECURITY 4 public stock_delivery_corrections postgres
+4863; 3256 18823 POLICY 4 public stock_delivery_corrections stock_delivery_corrections_select postgres
+4828; 0 18558 ROW SECURITY 4 public supplier_fruits postgres
+4862; 3256 18575 POLICY 4 public supplier_fruits supplier_fruits_select postgres
+4814; 0 18078 ROW SECURITY 4 public supplier_opening_balances postgres
+4827; 0 18415 ROW SECURITY 4 public supplier_payment_allocations postgres
+4825; 0 18364 ROW SECURITY 4 public supplier_payments postgres
+4859; 3256 18487 POLICY 4 public supplier_payments supplier_payments_select postgres
+4826; 0 18389 ROW SECURITY 4 public supplier_refunds postgres
+4860; 3256 18488 POLICY 4 public supplier_refunds supplier_refunds_select postgres
+4811; 0 18017 ROW SECURITY 4 public suppliers postgres
+4844; 3256 18472 POLICY 4 public suppliers suppliers_insert postgres
+4845; 3256 18471 POLICY 4 public suppliers suppliers_select postgres
+4843; 3256 18473 POLICY 4 public suppliers suppliers_update postgres
+4801; 0 17465 ROW SECURITY 4 realtime messages supabase_realtime_admin
+4805; 0 17609 ROW SECURITY 4 storage bucket_lifecycle_states supabase_storage_admin
+4797; 0 17274 ROW SECURITY 4 storage buckets supabase_storage_admin
+4802; 0 17494 ROW SECURITY 4 storage buckets_analytics supabase_storage_admin
+4803; 0 17531 ROW SECURITY 4 storage buckets_vectors supabase_storage_admin
+4806; 0 17637 ROW SECURITY 4 storage lifecycle_abandoned_artifacts supabase_storage_admin
+4796; 0 17266 ROW SECURITY 4 storage migrations supabase_storage_admin
+4798; 0 17284 ROW SECURITY 4 storage objects supabase_storage_admin
+4799; 0 17333 ROW SECURITY 4 storage s3_multipart_uploads supabase_storage_admin
+4800; 0 17347 ROW SECURITY 4 storage s3_multipart_uploads_parts supabase_storage_admin
+4804; 0 17541 ROW SECURITY 4 storage vector_indexes supabase_storage_admin
+4870; 6104 16426 PUBLICATION 4 - supabase_realtime postgres
+3858; 3466 17651 EVENT TRIGGER 4 - ensure_rls postgres
+3852; 3466 16571 EVENT TRIGGER 4 - issue_graphql_placeholder supabase_admin
+3855; 3466 16650 EVENT TRIGGER 4 - issue_pg_cron_access supabase_admin
+3857; 3466 16662 EVENT TRIGGER 4 - issue_pg_graphql_access supabase_admin
+3856; 3466 16653 EVENT TRIGGER 4 - issue_pg_net_access supabase_admin
+3853; 3466 16572 EVENT TRIGGER 4 - pgrst_ddl_watch supabase_admin
+3854; 3466 16573 EVENT TRIGGER 4 - pgrst_drop_watch supabase_admin

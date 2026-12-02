@@ -8,7 +8,12 @@ import type { CustomerAccountDetail, CustomerBalance, PaymentMode } from '@/type
 interface QuickRecordPaymentModalProps {
   open: boolean;
   onClose: () => void;
-  onPaymentRecorded: (summary: { customerName: string; amount: number; mode: PaymentMode }) => void;
+  onPaymentRecorded: (summary: {
+    customerName: string;
+    amount: number;
+    discount: number;
+    mode: PaymentMode;
+  }) => void;
 }
 
 export function QuickRecordPaymentModal({
@@ -101,7 +106,7 @@ export function QuickRecordPaymentModal({
   }, [customers, searchQuery, onlyWithDue]);
 
   // When a payment is successfully saved
-  const handlePaymentSaved = (summary: { amount: number; mode: PaymentMode }) => {
+  const handlePaymentSaved = (summary: { amount: number; discount: number; mode: PaymentMode }) => {
     const customerName = selectedCustomerName;
     setSelectedCustomerId(null);
     setAccountDetail(null);
@@ -109,6 +114,7 @@ export function QuickRecordPaymentModal({
     onPaymentRecorded({
       customerName,
       amount: summary.amount,
+      discount: summary.discount,
       mode: summary.mode,
     });
   };

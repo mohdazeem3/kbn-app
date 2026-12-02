@@ -186,11 +186,16 @@ export function CustomerStatementModal({
 
               <div className="rounded-xl bg-white p-2.5 border border-leaf-100">
                 <p className="text-2xs font-bold uppercase tracking-wider text-leaf-600">
-                  Total Paid (−)
+                  Total Credits (−)
                 </p>
                 <p className="tabular-nums mt-0.5 text-sm sm:text-base font-extrabold text-emerald-700">
                   ₹{formatIndianCurrency(statement.totalCredit)}
                 </p>
+                {statement.totalDiscounts > 0 && (
+                  <p className="tabular-nums mt-0.5 text-[11px] font-semibold text-amber-700">
+                    Incl. ₹{formatIndianCurrency(statement.totalDiscounts)} disc.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-xl bg-leaf-100/70 p-2.5 border border-leaf-200">

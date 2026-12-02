@@ -17,7 +17,14 @@ export interface StatementLineItem {
   id: string;
   date: string; // YYYY-MM-DD
   createdAt: string;
-  kind: 'opening_balance' | 'bill' | 'payment' | 'return' | 'refund';
+  kind:
+    | 'opening_balance'
+    | 'bill'
+    | 'payment'
+    | 'discount'
+    | 'discount_reversal'
+    | 'return'
+    | 'refund';
   refNo: string;
   description: string;
   debit: number;
@@ -44,6 +51,8 @@ export interface StatementData {
   openingBalance: number;
   totalDebit: number;
   totalCredit: number;
+  totalPayments: number;
+  totalDiscounts: number;
   closingBalance: number;
   lines: StatementLineItem[];
 }
@@ -309,6 +318,83 @@ export function buildCustomerStatementData(
     }
   }
 
+  // 3b. Settlement Discounts & Discount Reversals (due to bill cancellation or returns)
+  const returnsById = new Map((detail.returns ?? []).map((r) => [r.id, r]));
+  const refundsByBillId = new Map(detail.refunds.map((r) => [r.bill_id, r]));
+  const billsById = new Map(detail.bills.map((b) => [b.bill_id, b]));
+  const toShopIsoDate = (iso: string | null | undefined, fallback: string): string => {
+    if (!iso) return fallback;
+    try {
+      return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    } catch {
+      return iso.slice(0, 10) || fallback;
+    }
+  };
+
+  for (const d of detail.discounts ?? []) {
+    if (d.status === 'cancelled') {
+      rawTimeline.push({
+        id: `disc:${d.id}`,
+        date: d.discount_date,
+        createdAt: d.created_at,
+        kind: 'discount',
+        refNo: 'DISCOUNT',
+        description: `Cancelled Settlement Discount${d.cancel_reason ? `: ${d.cancel_reason}` : ''}`,
+        debit: 0,
+        credit: 0,
+        runningBalance: 0,
+        status: 'cancelled',
+        note: d.note,
+      });
+    } else {
+      const targetLabels = Array.from(
+        new Set(d.allocations.map((a) => a.target_label).filter(Boolean))
+      );
+      const targetSuffix = targetLabels.length > 0 ? ` (${targetLabels.join(', ')})` : '';
+      rawTimeline.push({
+        id: `disc:${d.id}`,
+        date: d.discount_date,
+        createdAt: d.created_at,
+        kind: 'discount',
+        refNo: 'DISCOUNT',
+        description: `Settlement Discount Granted${targetSuffix}`,
+        debit: 0,
+        credit: d.amount,
+        runningBalance: 0,
+        status: 'active',
+        note: d.note,
+      });
+
+      for (const alloc of d.allocations) {
+        if (alloc.status === 'reversed' || alloc.status === 'cancelled') {
+          const retMatch = alloc.return_id ? returnsById.get(alloc.return_id) : undefined;
+          const refMatch = alloc.bill_id ? refundsByBillId.get(alloc.bill_id) : undefined;
+          const billMatch = alloc.bill_id ? billsById.get(alloc.bill_id) : undefined;
+          const revDate =
+            retMatch?.return_date ??
+            refMatch?.refund_date ??
+            toShopIsoDate(billMatch?.cancelled_at ?? alloc.reversed_at, d.discount_date);
+
+          rawTimeline.push({
+            id: `discrev:${alloc.id}`,
+            date: revDate,
+            createdAt: alloc.reversed_at ?? retMatch?.created_at ?? d.created_at,
+            kind: 'discount_reversal',
+            refNo: 'DISC-REV',
+            description: `Settlement Discount Reversed (${alloc.target_label})${
+              alloc.reversal_reason ? ` • ${alloc.reversal_reason}` : ''
+            }`,
+            debit: alloc.amount,
+            credit: 0,
+            runningBalance: 0,
+            status: 'active',
+            note: alloc.reversal_reason,
+          });
+        }
+      }
+    }
+  }
+
   // 4. Bill Returns (Credits)
   for (const ret of detail.returns ?? []) {
     const isRefunded = ret.refund_amount > 0;
@@ -352,14 +438,18 @@ export function buildCustomerStatementData(
   // 1. opening_balance
   // 2. bill
   // 3. payment
-  // 4. return
-  // 5. refund
+  // 4. discount
+  // 5. return
+  // 6. discount_reversal
+  // 7. refund
   const kindPriority: Record<StatementLineItem['kind'], number> = {
     opening_balance: 1,
     bill: 2,
     payment: 3,
-    return: 4,
-    refund: 5,
+    discount: 4,
+    return: 5,
+    discount_reversal: 6,
+    refund: 7,
   };
 
   // Sort chronological ascending (oldest first)
@@ -401,6 +491,21 @@ export function buildCustomerStatementData(
 
   const totalDebit = filteredLines.reduce((sum, l) => sum + l.debit, 0);
   const totalCredit = filteredLines.reduce((sum, l) => sum + l.credit, 0);
+  const totalPayments = filteredLines
+    .filter((l) => l.kind === 'payment' && l.status === 'active')
+    .reduce((sum, l) => sum + l.credit, 0);
+  const totalDiscounts = Math.max(
+    0,
+    Math.round(
+      (filteredLines
+        .filter((l) => l.kind === 'discount' && l.status === 'active')
+        .reduce((sum, l) => sum + l.credit, 0) -
+        filteredLines
+          .filter((l) => l.kind === 'discount_reversal' && l.status === 'active')
+          .reduce((sum, l) => sum + l.debit, 0)) *
+        100
+    ) / 100
+  );
   const closingBalance = Math.round((openingBalForPeriod + totalDebit - totalCredit) * 100) / 100;
 
   return {
@@ -415,6 +520,8 @@ export function buildCustomerStatementData(
     openingBalance: Math.round(openingBalForPeriod * 100) / 100,
     totalDebit: Math.round(totalDebit * 100) / 100,
     totalCredit: Math.round(totalCredit * 100) / 100,
+    totalPayments: Math.round(totalPayments * 100) / 100,
+    totalDiscounts,
     closingBalance,
     lines: filteredLines,
   };
@@ -677,6 +784,8 @@ export function generateStatementWhatsAppMessage(statement: StatementData): stri
   const periodLabel = statement.period.label;
   const opening = formatIndianCurrency(statement.openingBalance);
   const debit = formatIndianCurrency(statement.totalDebit);
+  const payments = formatIndianCurrency(statement.totalPayments);
+  const discounts = formatIndianCurrency(statement.totalDiscounts);
   const credit = formatIndianCurrency(statement.totalCredit);
   const closing = formatIndianCurrency(statement.closingBalance);
 
@@ -689,8 +798,14 @@ export function generateStatementWhatsAppMessage(statement: StatementData): stri
     `📅 Period: ${periodLabel}`,
     separator,
     `Opening Due: Rs. ${opening}`,
-    `Total Billed (+): Rs. ${debit}`,
-    `Total Received (−): Rs. ${credit}`,
+    `Total Billed / Debits (+): Rs. ${debit}`,
+    `Total Paid (−): Rs. ${payments}`,
+    ...(statement.totalDiscounts > 0
+      ? [`Settlement Discount (−): Rs. ${discounts}`]
+      : []),
+    ...(statement.totalCredit > statement.totalPayments + statement.totalDiscounts + 0.005
+      ? [`Total Credits (−): Rs. ${credit}`]
+      : []),
     separator,
     `*CURRENT OUTSTANDING DUE: Rs. ${closing}*`,
     separator,

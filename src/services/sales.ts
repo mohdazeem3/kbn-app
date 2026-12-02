@@ -4,6 +4,7 @@ import type {
   BillBalance,
   BillBatchAllocationDetail,
   BillDetail,
+  BillDiscountAllocationDetail,
   BillItemDetail,
   BillPaymentAllocationDetail,
   BillReturn,
@@ -201,6 +202,7 @@ function normalizeBillBalance(row: BillBalance): BillBalance {
     discount,
     final_total: finalTotal,
     amount_paid: Number(row.amount_paid),
+    settlement_discount: row.settlement_discount != null ? Number(row.settlement_discount) : 0,
     outstanding_amount: Number(row.outstanding_amount),
   };
 }
@@ -313,6 +315,30 @@ interface RawPaymentAllocRow {
     | null;
 }
 
+interface RawBillDiscountAllocRow {
+  id: string;
+  customer_payment_discount_id: string;
+  amount: number;
+  status: 'active' | 'cancelled' | 'reversed';
+  return_id: string | null;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+  customer_payment_discounts:
+    | {
+        customer_payment_id: string | null;
+        discount_date: string;
+        note: string | null;
+        status: 'active' | 'cancelled';
+      }
+    | {
+        customer_payment_id: string | null;
+        discount_date: string;
+        note: string | null;
+        status: 'active' | 'cancelled';
+      }[]
+    | null;
+}
+
 function unwrapSingle<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
@@ -367,7 +393,7 @@ export async function processBillReturn(
 }
 
 export async function getBillDetail(billId: string): Promise<BillDetail> {
-  const [billRes, itemsRes, payRes, refundRes, returns] = await Promise.all([
+  const [billRes, itemsRes, payRes, refundRes, returns, discRes] = await Promise.all([
     supabase
       .from('bill_balances')
       .select(
@@ -395,12 +421,22 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
       .eq('bill_id', billId)
       .maybeSingle(),
     getBillReturns(billId),
+    supabase
+      .from('customer_payment_discount_allocations')
+      .select(
+        'id, customer_payment_discount_id, amount, status, return_id, reversed_at, reversal_reason, customer_payment_discounts(customer_payment_id, discount_date, note, status)'
+      )
+      .eq('bill_id', billId)
+      .order('created_at', { ascending: true }),
   ]);
 
   if (billRes.error) throw formatSalesError(billRes.error, 'Could not load bill summary.');
   if (itemsRes.error) throw formatSalesError(itemsRes.error, 'Could not load bill items.');
   if (payRes.error) throw formatSalesError(payRes.error, 'Could not load bill payment allocations.');
   if (refundRes.error) throw formatSalesError(refundRes.error, 'Could not load bill refund record.');
+  if (discRes.error) {
+    console.warn('Bill settlement discounts not available (migration 016 pending):', discRes.error.message);
+  }
 
   const items: BillItemDetail[] = ((itemsRes.data ?? []) as RawBillItemRow[]).map((row) => {
     const allocations: BillBatchAllocationDetail[] = (row.bill_item_batch_allocations ?? []).map(
@@ -461,10 +497,40 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
     ? { ...refundRow, amount: Number(refundRow.amount) }
     : null;
 
+  const discountAllocations: BillDiscountAllocationDetail[] = discRes.error
+    ? []
+    : ((discRes.data ?? []) as RawBillDiscountAllocRow[]).map((row) => {
+        const cpd = unwrapSingle(row.customer_payment_discounts);
+        return {
+          id: row.id,
+          customer_payment_discount_id: row.customer_payment_discount_id,
+          customer_payment_id: cpd?.customer_payment_id ?? null,
+          amount: Number(row.amount),
+          status: row.status,
+          return_id: row.return_id,
+          reversed_at: row.reversed_at,
+          reversal_reason: row.reversal_reason,
+          discount_date: cpd?.discount_date ?? '',
+          discount_note: cpd?.note ?? null,
+          discount_status: cpd?.status ?? 'active',
+        };
+      });
+
+  const activeSettlementDiscount = discountAllocations.reduce((sum, da) => {
+    if (da.status === 'active' && da.discount_status === 'active') {
+      return Math.round((sum + da.amount) * 100) / 100;
+    }
+    return sum;
+  }, 0);
+
+  const normalizedBill = normalizeBillBalance(billRes.data as BillBalance);
+  normalizedBill.settlement_discount = activeSettlementDiscount;
+
   return {
-    bill: normalizeBillBalance(billRes.data as BillBalance),
+    bill: normalizedBill,
     items,
     paymentAllocations,
+    discountAllocations,
     refund,
     returns,
   };

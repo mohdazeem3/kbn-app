@@ -5,7 +5,7 @@ import { formatShopTime } from '@/services/dashboard';
 export type CollectionCategory =
   | 'today_total'
   | 'cash_today_bills'
-  | 'cash_old_dues'
+  | 'old_dues'
   | 'upi_received'
   | 'customer_refunds'
   | 'total_cash'
@@ -21,7 +21,15 @@ export interface CollectionDetailItem {
   date: string;
   createdAt: string;
   timeFormatted: string;
-  category: 'cash_today' | 'cash_old' | 'upi' | 'refund' | 'unclassified';
+  category:
+    | 'cash_today'
+    | 'cash_old'
+    | 'upi_today'
+    | 'upi_old'
+    | 'upi'
+    | 'refund'
+    | 'refunded_allocation'
+    | 'unclassified';
   categoryLabel: string;
   referenceType: 'today_bill' | 'old_bill' | 'opening_balance' | 'advance' | 'refund';
   referenceNo: string;
@@ -50,10 +58,11 @@ export interface CollectionsDrilldownData {
   allItems: CollectionDetailItem[];
 }
 
-interface RawPaymentAllocation {
+export interface RawPaymentAllocation {
   id: string;
   amount: number | string;
   status: string;
+  refund_id?: string | null;
   opening_balance_id?: string | null;
   bill_id?: string | null;
   bills?: {
@@ -69,7 +78,7 @@ interface RawPaymentAllocation {
   }> | null;
 }
 
-interface RawPaymentRow {
+export interface RawPaymentRow {
   id: string;
   customer_id?: string | null;
   customer_name_snapshot?: string | null;
@@ -83,7 +92,7 @@ interface RawPaymentRow {
   customer_payment_allocations?: RawPaymentAllocation[] | null;
 }
 
-interface RawRefundRow {
+export interface RawRefundRow {
   id: string;
   bill_id?: string | null;
   customer_id?: string | null;
@@ -124,142 +133,86 @@ async function fetchAllPages<T>(
   return { data: all, error: null };
 }
 
+function resolveAllocationTarget(alloc: RawPaymentAllocation, summaryDate: string) {
+  const bill = Array.isArray(alloc.bills) ? alloc.bills[0] : alloc.bills;
+  const billDate = bill?.bill_date ?? null;
+  const billNo = bill?.bill_no ?? null;
+
+  if (alloc.opening_balance_id) {
+    return {
+      isTodayBill: false,
+      isOldDue: true,
+      refType: 'opening_balance' as const,
+      refNo: 'Opening Balance',
+      billNo,
+      billDate,
+    };
+  }
+  if (billDate) {
+    if (billDate === summaryDate) {
+      return {
+        isTodayBill: true,
+        isOldDue: false,
+        refType: 'today_bill' as const,
+        refNo: billNo || 'Today Bill',
+        billNo,
+        billDate,
+      };
+    }
+    return {
+      isTodayBill: false,
+      isOldDue: true,
+      refType: 'old_bill' as const,
+      refNo: billNo ? `${billNo} (${formatDisplayDate(billDate)})` : 'Past Bill',
+      billNo,
+      billDate,
+    };
+  }
+  return {
+    isTodayBill: false,
+    isOldDue: false,
+    refType: 'advance' as const,
+    refNo: 'Advance / Unallocated',
+    billNo,
+    billDate,
+  };
+}
+
 /**
- * Fetches all transaction records for the given summaryDate and categorizes them into
- * the 7 drill-down collection categories, reconciling 100% with dashboard numbers.
+ * Pure builder for the 7 drill-down collection categories from fetched payments and refunds.
  */
-export async function getCollectionsDrilldownData(
+export function buildCollectionsDrilldownData(
+  payments: RawPaymentRow[],
+  refunds: RawRefundRow[],
   summaryDate: string
-): Promise<CollectionsDrilldownData> {
-  const [paymentsRes, refundsRes] = await Promise.all([
-    fetchAllPages<RawPaymentRow>((from, to) =>
-      supabase
-        .from('customer_payments')
-        .select(
-          `
-          id,
-          customer_id,
-          customer_name_snapshot,
-          payment_origin,
-          amount,
-          mode,
-          payment_date,
-          note,
-          status,
-          created_at,
-          customer_payment_allocations(
-            id,
-            amount,
-            status,
-            opening_balance_id,
-            bill_id,
-            bills(id, bill_no, bill_date, status)
-          )
-        `
-        )
-        .eq('payment_date', summaryDate)
-        .eq('status', 'active')
-        .order('created_at', { ascending: false })
-        .range(from, to)
-    ),
-    fetchAllPages<RawRefundRow>((from, to) =>
-      supabase
-        .from('customer_refunds')
-        .select(
-          `
-          id,
-          bill_id,
-          customer_id,
-          customer_name_snapshot,
-          amount,
-          mode,
-          refund_date,
-          note,
-          created_at,
-          bills(bill_no, bill_date)
-        `
-        )
-        .eq('refund_date', summaryDate)
-        .order('created_at', { ascending: false })
-        .range(from, to)
-    ),
-  ]);
-
-  if (paymentsRes.error) {
-    throw new Error(`Failed to load payment records: ${paymentsRes.error.message}`);
-  }
-  if (refundsRes.error) {
-    throw new Error(`Failed to load refund records: ${refundsRes.error.message}`);
-  }
-
-  const payments = (paymentsRes.data ?? []) as unknown as RawPaymentRow[];
-  const refunds = (refundsRes.data ?? []) as unknown as RawRefundRow[];
-
+): CollectionsDrilldownData {
   const paymentItems: CollectionDetailItem[] = [];
   const refundItems: CollectionDetailItem[] = [];
 
   // Parse customer payments into granular collection items
   for (const pay of payments) {
+    if (pay.status !== 'active') continue;
     const payAmt = Number(pay.amount) || 0;
     const mode = pay.mode === 'upi' ? 'upi' : 'cash';
     const customerName = pay.customer_name_snapshot || 'Cash Customer';
     const timeFormatted = formatShopTime(pay.created_at);
 
-    const activeAllocs = (pay.customer_payment_allocations ?? []).filter(
-      (a) => a.status === 'active'
+    const allocs = pay.customer_payment_allocations ?? [];
+    const activeAllocs = allocs.filter((a) => a.status === 'active');
+    const refundedAllocs = allocs.filter(
+      (a) => a.status === 'refunded' || Boolean(a.refund_id)
     );
-
-    if (activeAllocs.length === 0) {
-      paymentItems.push({
-        id: pay.id,
-        paymentId: pay.id,
-        customerName,
-        customerId: pay.customer_id,
-        mode,
-        amount: payAmt,
-        date: pay.payment_date,
-        createdAt: pay.created_at,
-        timeFormatted,
-        category: 'unclassified',
-        categoryLabel: mode === 'upi' ? 'UPI (Unclassified)' : 'Cash (Unclassified)',
-        referenceType: 'advance',
-        referenceNo: pay.payment_origin ? `Advance (${pay.payment_origin})` : 'Advance / Unallocated',
-        note: pay.note,
-      });
-      continue;
-    }
 
     let allocatedTotal = 0;
     for (const alloc of activeAllocs) {
       const allocAmt = Number(alloc.amount) || 0;
       allocatedTotal += allocAmt;
 
-      const bill = Array.isArray(alloc.bills) ? alloc.bills[0] : alloc.bills;
-      const billDate = bill?.bill_date;
-      const billNo = bill?.bill_no;
+      const { isTodayBill, isOldDue, refType, refNo, billNo, billDate } =
+        resolveAllocationTarget(alloc, summaryDate);
 
-      let isTodayBill = false;
-      let isOldDue = false;
-      let refType: 'today_bill' | 'old_bill' | 'opening_balance' | 'advance' = 'advance';
-      let refNo = 'Advance / Unallocated';
-
-      if (alloc.opening_balance_id) {
-        isOldDue = true;
-        refType = 'opening_balance';
-        refNo = 'Opening Balance';
-      } else if (billDate) {
-        if (billDate === summaryDate) {
-          isTodayBill = true;
-          refType = 'today_bill';
-          refNo = billNo || 'Today Bill';
-        } else {
-          isOldDue = true;
-          refType = 'old_bill';
-          refNo = billNo ? `${billNo} (${formatDisplayDate(billDate)})` : 'Past Bill';
-        }
-      }
-
-      let category: 'cash_today' | 'cash_old' | 'upi' | 'unclassified' = 'unclassified';
+      let category: 'cash_today' | 'cash_old' | 'upi_today' | 'upi_old' | 'upi' | 'unclassified' =
+        'unclassified';
       let categoryLabel = 'Unclassified';
 
       if (mode === 'cash') {
@@ -274,12 +227,16 @@ export async function getCollectionsDrilldownData(
           categoryLabel = 'Cash (Unclassified)';
         }
       } else {
-        category = 'upi';
-        categoryLabel = isTodayBill
-          ? "UPI (Today's Bill)"
-          : isOldDue
-          ? 'UPI (Old Due)'
-          : 'UPI Received';
+        if (isTodayBill) {
+          category = 'upi_today';
+          categoryLabel = "UPI (Today's Bill)";
+        } else if (isOldDue) {
+          category = 'upi_old';
+          categoryLabel = 'UPI (Old Due)';
+        } else {
+          category = 'upi';
+          categoryLabel = 'UPI Received';
+        }
       }
 
       paymentItems.push({
@@ -297,17 +254,51 @@ export async function getCollectionsDrilldownData(
         referenceType: refType,
         referenceNo: refNo,
         billId: alloc.bill_id,
-        billNo: billNo ?? null,
-        billDate: billDate ?? null,
+        billNo,
+        billDate,
         note: pay.note,
       });
     }
 
-    // Remainder of payment if not fully allocated
-    const remainder = Math.max(0, Math.round((payAmt - allocatedTotal) * 100) / 100);
-    if (remainder > 0) {
+    // Track refunded allocations distinctly from unclassified/advance amounts so
+    // gross incoming totals stay accurate while never labeling refunds as unclassified.
+    let refundedTotal = 0;
+    for (const alloc of refundedAllocs) {
+      const allocAmt = Number(alloc.amount) || 0;
+      refundedTotal += allocAmt;
+
+      const { refType, refNo, billNo, billDate } = resolveAllocationTarget(alloc, summaryDate);
+
       paymentItems.push({
-        id: `${pay.id}-rem`,
+        id: alloc.id,
+        paymentId: pay.id,
+        customerName,
+        customerId: pay.customer_id,
+        mode,
+        amount: allocAmt,
+        date: pay.payment_date,
+        createdAt: pay.created_at,
+        timeFormatted,
+        category: 'refunded_allocation',
+        categoryLabel: mode === 'upi' ? 'UPI (Refunded)' : 'Cash (Refunded)',
+        referenceType: refType === 'advance' ? 'refund' : refType,
+        referenceNo: refType === 'advance' ? 'Refunded Allocation' : `${refNo} (Refunded)`,
+        billId: alloc.bill_id,
+        billNo,
+        billDate,
+        note: pay.note,
+      });
+    }
+
+    // Genuine unallocated remainder (excluding active and refunded allocations)
+    const remainder = Math.max(
+      0,
+      Math.round((payAmt - allocatedTotal - refundedTotal) * 100) / 100
+    );
+    if (remainder > 0) {
+      const hasAnyAllocs = activeAllocs.length > 0 || refundedAllocs.length > 0;
+      paymentItems.push({
+        id: hasAnyAllocs ? `${pay.id}-rem` : pay.id,
         paymentId: pay.id,
         customerName,
         customerId: pay.customer_id,
@@ -317,9 +308,19 @@ export async function getCollectionsDrilldownData(
         createdAt: pay.created_at,
         timeFormatted,
         category: mode === 'upi' ? 'upi' : 'unclassified',
-        categoryLabel: mode === 'upi' ? 'UPI (Advance)' : 'Cash (Advance)',
+        categoryLabel: hasAnyAllocs
+          ? mode === 'upi'
+            ? 'UPI (Advance)'
+            : 'Cash (Advance)'
+          : mode === 'upi'
+          ? 'UPI (Unclassified)'
+          : 'Cash (Unclassified)',
         referenceType: 'advance',
-        referenceNo: 'Advance / Unallocated Remainder',
+        referenceNo: hasAnyAllocs
+          ? 'Advance / Unallocated Remainder'
+          : pay.payment_origin
+          ? `Advance (${pay.payment_origin})`
+          : 'Advance / Unallocated',
         note: pay.note,
       });
     }
@@ -373,8 +374,9 @@ export async function getCollectionsDrilldownData(
 
     for (const item of items) {
       if (item.isRefund) {
-        refund += item.amount;
-        total -= item.amount;
+        const refundAmt = Math.abs(item.amount);
+        refund += refundAmt;
+        total -= refundAmt;
       } else {
         if (item.mode === 'cash') cash += item.amount;
         else upi += item.amount;
@@ -398,8 +400,10 @@ export async function getCollectionsDrilldownData(
   };
 
   const cashTodayItems = paymentItems.filter((i) => i.category === 'cash_today');
-  const cashOldItems = paymentItems.filter((i) => i.category === 'cash_old');
-  const upiItems = paymentItems.filter((i) => i.mode === 'upi');
+  const oldDuesItems = paymentItems.filter(
+    (i) => i.category === 'cash_old' || i.category === 'upi_old'
+  );
+  const upiTodayItems = paymentItems.filter((i) => i.category === 'upi_today');
   const cashItems = paymentItems.filter((i) => i.mode === 'cash');
   const totalReceivedItems = [...paymentItems];
   const netTodayItems = [
@@ -420,17 +424,17 @@ export async function getCollectionsDrilldownData(
       'Cash collected against bills issued today',
       cashTodayItems
     ),
-    cash_old_dues: buildSummary(
-      'cash_old_dues',
-      'Cash Against Old Dues',
-      'Cash received from previous balances and past bills',
-      cashOldItems
+    old_dues: buildSummary(
+      'old_dues',
+      'Received Against Old Dues',
+      'Cash and UPI received from previous balances and past bills',
+      oldDuesItems
     ),
     upi_received: buildSummary(
       'upi_received',
       'UPI Received',
-      'All UPI/online payments received today',
-      upiItems
+      "UPI collected against bills issued today",
+      upiTodayItems
     ),
     customer_refunds: buildSummary(
       'customer_refunds',
@@ -458,4 +462,79 @@ export async function getCollectionsDrilldownData(
     categories,
     allItems: [...paymentItems, ...refundItems],
   };
+}
+
+/**
+ * Fetches all transaction records for the given summaryDate and categorizes them into
+ * the 7 drill-down collection categories, reconciling 100% with dashboard numbers.
+ */
+export async function getCollectionsDrilldownData(
+  summaryDate: string
+): Promise<CollectionsDrilldownData> {
+  const [paymentsRes, refundsRes] = await Promise.all([
+    fetchAllPages<RawPaymentRow>((from, to) =>
+      supabase
+        .from('customer_payments')
+        .select(
+          `
+          id,
+          customer_id,
+          customer_name_snapshot,
+          payment_origin,
+          amount,
+          mode,
+          payment_date,
+          note,
+          status,
+          created_at,
+          customer_payment_allocations(
+            id,
+            amount,
+            status,
+            refund_id,
+            opening_balance_id,
+            bill_id,
+            bills(id, bill_no, bill_date, status)
+          )
+        `
+        )
+        .eq('payment_date', summaryDate)
+        .eq('status', 'active')
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
+    fetchAllPages<RawRefundRow>((from, to) =>
+      supabase
+        .from('customer_refunds')
+        .select(
+          `
+          id,
+          bill_id,
+          customer_id,
+          customer_name_snapshot,
+          amount,
+          mode,
+          refund_date,
+          note,
+          created_at,
+          bills(bill_no, bill_date)
+        `
+        )
+        .eq('refund_date', summaryDate)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
+  ]);
+
+  if (paymentsRes.error) {
+    throw new Error(`Failed to load payment records: ${paymentsRes.error.message}`);
+  }
+  if (refundsRes.error) {
+    throw new Error(`Failed to load refund records: ${refundsRes.error.message}`);
+  }
+
+  const payments = (paymentsRes.data ?? []) as unknown as RawPaymentRow[];
+  const refunds = (refundsRes.data ?? []) as unknown as RawRefundRow[];
+
+  return buildCollectionsDrilldownData(payments, refunds, summaryDate);
 }

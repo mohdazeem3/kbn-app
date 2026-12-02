@@ -86,11 +86,17 @@ export function CollectionsDetailModal({
 
   const isFiltered = searchQuery.trim().length > 0;
 
-  // Header subtitle format: "₹70,250 · 23 transactions"
+  // Header subtitle format: "₹70,250 · 23 transactions" (with Cash/UPI split for old_dues)
   const headerSubtitle = currentSummary
-    ? `₹${categoryTotalAmount.toLocaleString('en-IN')} · ${categoryItemCount} ${
-        categoryItemCount === 1 ? 'transaction' : 'transactions'
-      }`
+    ? initialCategory === 'old_dues'
+      ? `₹${categoryTotalAmount.toLocaleString('en-IN')} (Cash ₹${currentSummary.cashAmount.toLocaleString(
+          'en-IN'
+        )} · UPI ₹${currentSummary.upiAmount.toLocaleString('en-IN')}) · ${categoryItemCount} ${
+          categoryItemCount === 1 ? 'transaction' : 'transactions'
+        }`
+      : `₹${categoryTotalAmount.toLocaleString('en-IN')} · ${categoryItemCount} ${
+          categoryItemCount === 1 ? 'transaction' : 'transactions'
+        }`
     : undefined;
 
   return (
@@ -183,11 +189,12 @@ export function CollectionsDetailModal({
                           <th className="py-3 px-3.5">Customer</th>
                           <th className="py-3 px-4 text-right whitespace-nowrap">Amount Received</th>
                         </>
-                      ) : initialCategory === 'cash_old_dues' ? (
+                      ) : initialCategory === 'old_dues' ? (
                         <>
-                          <th className="py-3 px-3.5 whitespace-nowrap">Original Bill Number</th>
+                          <th className="py-3 px-3.5 whitespace-nowrap">Original Bill / Reference</th>
                           <th className="py-3 px-3.5">Customer</th>
                           <th className="py-3 px-4 text-right whitespace-nowrap">Amount Received</th>
+                          <th className="py-3 px-3.5 text-center whitespace-nowrap">Payment Mode</th>
                         </>
                       ) : initialCategory === 'upi_received' ? (
                         <>
@@ -275,9 +282,9 @@ export function CollectionsDetailModal({
                                 </span>
                               </td>
                             </>
-                          ) : initialCategory === 'cash_old_dues' ? (
+                          ) : initialCategory === 'old_dues' ? (
                             <>
-                              {/* 3. Original Bill Number */}
+                              {/* 3. Original Bill Number / Reference */}
                               <td className="py-3 px-3.5 whitespace-nowrap">
                                 {item.billNo ? (
                                   <span
@@ -305,6 +312,19 @@ export function CollectionsDetailModal({
                               <td className="py-3 px-4 text-right whitespace-nowrap">
                                 <span className="font-bold text-leaf-950 tabular-nums text-sm sm:text-base">
                                   ₹{item.amount.toLocaleString('en-IN')}
+                                </span>
+                              </td>
+
+                              {/* 6. Payment Mode */}
+                              <td className="py-3 px-3.5 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold uppercase ${
+                                    item.mode === 'cash'
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-100'
+                                      : 'bg-orange-50 text-orange-800 border border-orange-100'
+                                  }`}
+                                >
+                                  {item.mode}
                                 </span>
                               </td>
                             </>

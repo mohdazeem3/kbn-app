@@ -11,6 +11,7 @@ export interface RawPaymentAllocationForBreakdown {
   id: string;
   amount: number | string;
   status: string;
+  refund_id?: string | null;
   opening_balance_id?: string | null;
   bill_id?: string | null;
   bills?: {
@@ -34,6 +35,10 @@ export interface RawCustomerPaymentForBreakdown {
   customer_payment_allocations?: RawPaymentAllocationForBreakdown[] | null;
 }
 
+function isRefundedAllocation(alloc: { status: string; refund_id?: string | null }): boolean {
+  return alloc.status === 'refunded' || Boolean(alloc.refund_id);
+}
+
 export function calculateCollectionsBreakdown(
   payments: RawCustomerPaymentForBreakdown[],
   todayDate: string
@@ -51,15 +56,11 @@ export function calculateCollectionsBreakdown(
     const payAmt = Number(payment.amount) || 0;
     const mode = payment.mode === 'upi' ? 'upi' : 'cash';
 
-    const activeAllocs = (payment.customer_payment_allocations ?? []).filter(
-      (a) => a.status === 'active'
-    );
-
-    if (activeAllocs.length === 0) {
-      if (mode === 'cash') cashUnclassified += payAmt;
-      else upiUnclassified += payAmt;
-      continue;
-    }
+    const allocs = payment.customer_payment_allocations ?? [];
+    const activeAllocs = allocs.filter((a) => a.status === 'active');
+    const refundedTotal = allocs
+      .filter((a) => isRefundedAllocation(a))
+      .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
 
     let allocatedTotal = 0;
     for (const alloc of activeAllocs) {
@@ -77,8 +78,6 @@ export function calculateCollectionsBreakdown(
         const billDate = bill?.bill_date;
         if (billDate === todayDate) {
           isTodayBill = true;
-        } else if (billDate && billDate < todayDate) {
-          isOldDue = true;
         } else if (billDate) {
           isOldDue = true;
         } else {
@@ -106,8 +105,11 @@ export function calculateCollectionsBreakdown(
       }
     }
 
-    // Remainder of payment that wasn't allocated
-    const unallocatedRemainder = Math.max(0, Math.round((payAmt - allocatedTotal) * 100) / 100);
+    // Genuine unallocated remainder excludes both active allocations and refunded allocations
+    const unallocatedRemainder = Math.max(
+      0,
+      Math.round((payAmt - allocatedTotal - refundedTotal) * 100) / 100
+    );
     if (unallocatedRemainder > 0) {
       if (mode === 'cash') {
         cashUnclassified += unallocatedRemainder;
@@ -272,7 +274,7 @@ export async function getDashboardData(
         const { data: paymentsData, error: paymentsError } = await supabase
           .from('customer_payments')
           .select(
-            'id, amount, mode, payment_date, payment_origin, status, customer_payment_allocations(id, amount, status, opening_balance_id, bill_id, bills(id, bill_date, status))'
+            'id, amount, mode, payment_date, payment_origin, status, customer_payment_allocations(id, amount, status, refund_id, opening_balance_id, bill_id, bills(id, bill_date, status))'
           )
           .eq('payment_date', summaryDate)
           .eq('status', 'active');

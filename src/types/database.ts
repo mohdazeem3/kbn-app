@@ -271,6 +271,7 @@ export interface BillBalance {
   total_returned?: number;
   net_subtotal?: number;
   amount_paid: number;
+  settlement_discount?: number;
   outstanding_amount: number;
   payment_status: PaymentStatus;
   status: 'active' | 'cancelled';
@@ -333,10 +334,25 @@ export interface CustomerRefundRecord {
   created_at: string;
 }
 
+export interface BillDiscountAllocationDetail {
+  id: string;
+  customer_payment_discount_id: string;
+  customer_payment_id: string | null;
+  amount: number;
+  status: 'active' | 'cancelled' | 'reversed';
+  return_id: string | null;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+  discount_date: string;
+  discount_note: string | null;
+  discount_status: 'active' | 'cancelled';
+}
+
 export interface BillDetail {
   bill: BillBalance;
   items: BillItemDetail[];
   paymentAllocations: BillPaymentAllocationDetail[];
+  discountAllocations?: BillDiscountAllocationDetail[];
   refund: CustomerRefundRecord | null;
   returns?: BillReturn[];
 }
@@ -411,10 +427,12 @@ export interface CustomerBalance {
   opening_balance_id: string | null;
   opening_balance: number;
   opening_balance_paid: number;
+  opening_balance_discount?: number;
   opening_balance_outstanding: number;
   active_bills_count: number;
   bills_total: number;
   bills_paid: number;
+  bills_discount?: number;
   bills_outstanding: number;
   outstanding_balance: number;
 }
@@ -469,11 +487,41 @@ export interface CustomerReturnRecord extends BillReturn {
   bill_no: string;
 }
 
+export interface CustomerPaymentDiscountAllocationItem {
+  id: string;
+  customer_payment_discount_id: string;
+  bill_id: string | null;
+  opening_balance_id: string | null;
+  target_label: string;
+  target_date: string | null;
+  amount: number;
+  status: 'active' | 'cancelled' | 'reversed';
+  return_id: string | null;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+}
+
+export interface CustomerPaymentDiscountRecord {
+  id: string;
+  customer_id: string | null;
+  customer_name_snapshot: string;
+  customer_payment_id: string | null;
+  amount: number;
+  discount_date: string;
+  note: string | null;
+  status: 'active' | 'cancelled';
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  created_at: string;
+  allocations: CustomerPaymentDiscountAllocationItem[];
+}
+
 export interface CustomerAccountDetail {
   balance: CustomerBalance;
   openingBalances: CustomerOpeningBalance[];
   bills: BillBalance[];
   payments: CustomerPaymentRecord[];
+  discounts: CustomerPaymentDiscountRecord[];
   refunds: CustomerRefundWithBill[];
   returns: CustomerReturnRecord[];
 }
@@ -492,6 +540,8 @@ export interface AddCustomerPaymentInput {
   allocations: CustomerPaymentAllocationInput[];
   note: string | null;
   idempotency_key: string;
+  discount?: number;
+  discount_allocations?: CustomerPaymentAllocationInput[];
 }
 
 export interface SupplierBalance {

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   Banknote,
   Bell,
   Boxes,
@@ -117,7 +116,8 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
 
   const cashFromTodayBills = breakdown?.cash_from_today_bills ?? 0;
   const cashFromOldDues = breakdown?.cash_from_old_dues ?? 0;
-  const totalUnclassified = breakdown?.total_unclassified ?? 0;
+  const upiFromTodayBills = breakdown?.upi_from_today_bills ?? 0;
+  const upiFromOldDues = breakdown?.upi_from_old_dues ?? 0;
 
   // Compute low stock fruits from active stock batches
   const lowStockFruits = useMemo(() => {
@@ -337,49 +337,64 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                 {showCollections && (
                   <div className="mt-4 pt-4 border-t border-stone-100 space-y-3.5">
                     {/* Primary Breakdown Cards */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {/* 1. Cash from Today's Bills */}
                       <button
                         type="button"
                         onClick={() => openCollectionsDrilldown('cash_today_bills')}
-                        className="group text-left rounded-xl border border-emerald-100 bg-emerald-50/50 p-3.5 flex flex-col justify-between hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-xs transition cursor-pointer"
+                        className="group min-w-0 w-full text-left rounded-xl border border-emerald-100 bg-emerald-50/50 p-3.5 sm:p-4 flex flex-col justify-between gap-3 hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-xs transition cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 text-emerald-800">
-                          <Banknote className="h-4 w-4 shrink-0" aria-hidden />
-                          <p className="text-xs font-bold leading-tight">Cash from Today&apos;s Bills</p>
+                        <div className="flex items-start gap-2 text-emerald-800 min-w-0">
+                          <Banknote className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                          <p className="text-xs font-bold leading-snug">Cash from Today&apos;s Bills</p>
                         </div>
-                        <p className="mt-2.5 text-lg sm:text-xl font-extrabold text-leaf-950 tabular-nums group-hover:text-emerald-950">
+                        <p className="w-full text-base sm:text-lg lg:text-base xl:text-xl font-extrabold text-leaf-950 tabular-nums [overflow-wrap:anywhere] leading-tight group-hover:text-emerald-950">
                           ₹{cashFromTodayBills.toLocaleString('en-IN')}
                         </p>
                       </button>
 
-                      {/* 2. Cash Collected Against Old Dues */}
+                      {/* 2. Received Against Old Dues (Cash + UPI clearly separated) */}
                       <button
                         type="button"
-                        onClick={() => openCollectionsDrilldown('cash_old_dues')}
-                        className="group text-left rounded-xl border border-sky-100 bg-sky-50/50 p-3.5 flex flex-col justify-between hover:border-sky-300 hover:bg-sky-50 hover:shadow-xs transition cursor-pointer"
+                        onClick={() => openCollectionsDrilldown('old_dues')}
+                        className="group min-w-0 w-full text-left rounded-xl border border-sky-100 bg-sky-50/50 p-3.5 sm:p-4 flex flex-col justify-between gap-3 hover:border-sky-300 hover:bg-sky-50 hover:shadow-xs transition cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 text-sky-800">
-                          <History className="h-4 w-4 shrink-0" aria-hidden />
-                          <p className="text-xs font-bold leading-tight">Cash Against Old Dues</p>
+                        <div className="flex items-start gap-2 text-sky-800 min-w-0">
+                          <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                          <p className="text-xs font-bold leading-snug">Received Against Old Dues</p>
                         </div>
-                        <p className="mt-2.5 text-lg sm:text-xl font-extrabold text-leaf-950 tabular-nums group-hover:text-sky-950">
-                          ₹{cashFromOldDues.toLocaleString('en-IN')}
-                        </p>
+                        <div className="w-full min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0">
+                            <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide text-sky-700">
+                              Cash
+                            </span>
+                            <span className="ml-auto text-right text-sm sm:text-base lg:text-sm xl:text-base font-extrabold text-leaf-950 tabular-nums [overflow-wrap:anywhere] leading-tight group-hover:text-sky-950">
+                              ₹{cashFromOldDues.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0 border-t border-sky-200/60 pt-1.5">
+                            <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide text-orange-700">
+                              UPI
+                            </span>
+                            <span className="ml-auto text-right text-sm sm:text-base lg:text-sm xl:text-base font-extrabold text-leaf-950 tabular-nums [overflow-wrap:anywhere] leading-tight group-hover:text-sky-950">
+                              ₹{upiFromOldDues.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        </div>
                       </button>
 
-                      {/* 3. UPI Received */}
+                      {/* 3. UPI Received (Today's Bills only) */}
                       <button
                         type="button"
                         onClick={() => openCollectionsDrilldown('upi_received')}
-                        className="group text-left rounded-xl border border-orange-100 bg-orange-50/50 p-3.5 flex flex-col justify-between hover:border-orange-300 hover:bg-orange-50 hover:shadow-xs transition cursor-pointer"
+                        className="group min-w-0 w-full text-left rounded-xl border border-orange-100 bg-orange-50/50 p-3.5 sm:p-4 flex flex-col justify-between gap-3 hover:border-orange-300 hover:bg-orange-50 hover:shadow-xs transition cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 text-orange-700">
-                          <Smartphone className="h-4 w-4 shrink-0" aria-hidden />
-                          <p className="text-xs font-bold leading-tight">UPI Received</p>
+                        <div className="flex items-start gap-2 text-orange-700 min-w-0">
+                          <Smartphone className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                          <p className="text-xs font-bold leading-snug">UPI Received</p>
                         </div>
-                        <p className="mt-2.5 text-lg sm:text-xl font-extrabold text-leaf-950 tabular-nums group-hover:text-orange-950">
-                          ₹{upiReceived.toLocaleString('en-IN')}
+                        <p className="w-full text-base sm:text-lg lg:text-base xl:text-xl font-extrabold text-leaf-950 tabular-nums [overflow-wrap:anywhere] leading-tight group-hover:text-orange-950">
+                          ₹{upiFromTodayBills.toLocaleString('en-IN')}
                         </p>
                       </button>
 
@@ -387,30 +402,17 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                       <button
                         type="button"
                         onClick={() => openCollectionsDrilldown('customer_refunds')}
-                        className="group text-left rounded-xl border border-amber-100 bg-amber-50/50 p-3.5 flex flex-col justify-between hover:border-amber-300 hover:bg-amber-50 hover:shadow-xs transition cursor-pointer"
+                        className="group min-w-0 w-full text-left rounded-xl border border-amber-100 bg-amber-50/50 p-3.5 sm:p-4 flex flex-col justify-between gap-3 hover:border-amber-300 hover:bg-amber-50 hover:shadow-xs transition cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 text-amber-800">
-                          <RotateCcw className="h-4 w-4 shrink-0" aria-hidden />
-                          <p className="text-xs font-bold leading-tight">Customer Refunds</p>
+                        <div className="flex items-start gap-2 text-amber-800 min-w-0">
+                          <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                          <p className="text-xs font-bold leading-snug">Customer Refunds</p>
                         </div>
-                        <p className="mt-2.5 text-lg sm:text-xl font-extrabold text-leaf-950 tabular-nums group-hover:text-amber-950">
+                        <p className="w-full text-base sm:text-lg lg:text-base xl:text-xl font-extrabold text-leaf-950 tabular-nums [overflow-wrap:anywhere] leading-tight group-hover:text-amber-950">
                           ₹{totalRefunds.toLocaleString('en-IN')}
                         </p>
                       </button>
                     </div>
-
-                    {/* Unclassified Collections Safeguard (if any unallocated payments exist) */}
-                    {totalUnclassified > 0 && (
-                      <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2 text-xs">
-                        <div className="flex items-center gap-2 text-amber-900 font-semibold">
-                          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
-                          <span>Unclassified Collections</span>
-                        </div>
-                        <span className="font-extrabold tabular-nums text-amber-950">
-                          ₹{totalUnclassified.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    )}
 
                     {/* Cash Subtotal & Net Reconciliation Strip */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-xs">
@@ -545,8 +547,14 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
         open={showRecordPaymentModal}
         onClose={() => setShowRecordPaymentModal(false)}
         onPaymentRecorded={(summary) => {
+          const discPart =
+            summary.discount > 0
+              ? ` with ₹${summary.discount.toLocaleString('en-IN')} settlement discount`
+              : '';
           setNotice(
-            `Recorded ₹${summary.amount.toLocaleString('en-IN')} ${summary.mode.toUpperCase()} payment for ${summary.customerName}.`
+            summary.amount === 0 && summary.discount > 0
+              ? `Recorded ₹${summary.discount.toLocaleString('en-IN')} settlement discount waiver for ${summary.customerName}.`
+              : `Recorded ₹${summary.amount.toLocaleString('en-IN')} ${summary.mode.toUpperCase()} payment${discPart} for ${summary.customerName}.`
           );
           void loadDashboard(true);
         }}

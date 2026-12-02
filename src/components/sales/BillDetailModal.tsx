@@ -224,6 +224,11 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                   <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-700">
                     ₹{detail.bill.amount_paid.toLocaleString('en-IN')}
                   </p>
+                  {(detail.bill.settlement_discount ?? 0) > 0 && (
+                    <p className="tabular-nums text-xs font-semibold text-amber-700">
+                      Sett. Disc: −₹{(detail.bill.settlement_discount ?? 0).toLocaleString('en-IN')}
+                    </p>
+                  )}
                 </div>
                 <div className="rounded-lg bg-white p-3">
                   <p className="text-xs font-bold uppercase text-leaf-600">Due</p>
@@ -249,6 +254,11 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                   <p className="tabular-nums mt-0.5 text-lg font-extrabold text-leaf-700">
                     ₹{detail.bill.amount_paid.toLocaleString('en-IN')}
                   </p>
+                  {(detail.bill.settlement_discount ?? 0) > 0 && (
+                    <p className="tabular-nums text-xs font-semibold text-amber-700">
+                      Sett. Disc: −₹{(detail.bill.settlement_discount ?? 0).toLocaleString('en-IN')}
+                    </p>
+                  )}
                 </div>
                 <div className="rounded-lg bg-white p-3">
                   <p className="text-xs font-bold uppercase text-leaf-600">Due</p>
@@ -340,9 +350,10 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
           {/* Payment Allocations Audit Trail */}
           <div>
             <h3 className="text-sm font-extrabold uppercase tracking-wide text-leaf-700">
-              Payments
+              Payments &amp; Settlement Discounts
             </h3>
-            {detail.paymentAllocations.length === 0 ? (
+            {detail.paymentAllocations.length === 0 &&
+            (detail.discountAllocations?.length ?? 0) === 0 ? (
               <p className="mt-2 rounded-xl bg-cream-50 px-4 py-3 text-sm text-leaf-600">
                 No payments recorded yet.
               </p>
@@ -382,6 +393,43 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                     </div>
                     <span className="tabular-nums text-base font-extrabold text-leaf-950">
                       ₹{pa.amount.toLocaleString('en-IN')}
+                    </span>
+                  </li>
+                ))}
+                {(detail.discountAllocations ?? []).map((da) => (
+                  <li
+                    key={`disc-${da.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/40 px-4 py-3 text-sm"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold uppercase text-amber-900">
+                          Settlement Discount
+                        </span>
+                        <Badge
+                          tone={
+                            da.status === 'active'
+                              ? 'orange'
+                              : da.status === 'reversed'
+                                ? 'orange'
+                                : 'neutral'
+                          }
+                        >
+                          {da.status === 'active'
+                            ? 'Active'
+                            : da.status === 'reversed'
+                              ? 'Reversed'
+                              : 'Cancelled'}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-xs text-leaf-700">
+                        {da.discount_date ? formatDisplayDate(da.discount_date) : ''}
+                        {da.discount_note ? ` • ${da.discount_note}` : ''}
+                        {da.reversal_reason ? ` • ${da.reversal_reason}` : ''}
+                      </p>
+                    </div>
+                    <span className="tabular-nums text-base font-extrabold text-amber-800">
+                      −₹{da.amount.toLocaleString('en-IN')}
                     </span>
                   </li>
                 ))}
