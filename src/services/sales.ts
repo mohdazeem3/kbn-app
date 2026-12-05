@@ -196,15 +196,186 @@ function normalizeBillBalance(row: BillBalance): BillBalance {
   const subtotal = Number(row.subtotal);
   const discount = row.discount != null ? Number(row.discount) : 0;
   const finalTotal = row.final_total != null ? Number(row.final_total) : Math.max(0, subtotal - discount);
+  const totalReturned = row.total_returned != null ? Number(row.total_returned) : 0;
+  const netSubtotal =
+    row.net_subtotal != null
+      ? Number(row.net_subtotal)
+      : Math.max(0, Math.round((finalTotal - totalReturned) * 100) / 100);
   return {
     ...row,
     subtotal,
     discount,
     final_total: finalTotal,
+    total_returned: totalReturned,
+    net_subtotal: netSubtotal,
     amount_paid: Number(row.amount_paid),
     settlement_discount: row.settlement_discount != null ? Number(row.settlement_discount) : 0,
     outstanding_amount: Number(row.outstanding_amount),
   };
+}
+
+async function fetchAllSalesPages<T>(
+  queryFn: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: PostgrestErrorLike | null }>
+): Promise<{ data: T[] | null; error: PostgrestErrorLike | null }> {
+  const pageSize = 1000;
+  let all: T[] = [];
+  let from = 0;
+  while (true) {
+    const res = await queryFn(from, from + pageSize - 1);
+    if (res.error) return res;
+    const batch = res.data ?? [];
+    all = all.concat(batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+  return { data: all, error: null };
+}
+
+export function getEffectiveBillTotal(bill: BillBalance): number {
+  const baseTotal =
+    bill.final_total ?? (bill.discount ? bill.subtotal - bill.discount : bill.subtotal);
+  if (bill.net_subtotal != null) return Number(bill.net_subtotal);
+  if (bill.total_returned != null && bill.total_returned > 0) {
+    return Math.max(0, Math.round((baseTotal - Number(bill.total_returned)) * 100) / 100);
+  }
+  return baseTotal;
+}
+
+export function filterCreditBills(
+  bills: BillBalance[],
+  billSalePaidByBillId: ReadonlyMap<string, number>
+): BillBalance[] {
+  return bills.filter((bill) => {
+    if (bill.status !== 'active') return false;
+    if (bill.is_cash_customer) return false;
+    const finalAtIssue =
+      bill.final_total ?? (bill.discount ? bill.subtotal - bill.discount : bill.subtotal);
+    const paidAtIssue = billSalePaidByBillId.get(bill.bill_id) ?? 0;
+    return Math.round((finalAtIssue - paidAtIssue) * 100) > 0;
+  });
+}
+
+export interface CreditBillsFilterOptions {
+  dateMode: 'single' | 'range' | 'all';
+  selectedDate?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  statusFilter: 'all' | 'paid' | 'partial' | 'unpaid';
+  query?: string;
+}
+
+export function filterCreditBillsByDateAndStatus(
+  creditBills: BillBalance[],
+  options: CreditBillsFilterOptions
+): BillBalance[] {
+  const q = (options.query ?? '').trim().toLowerCase();
+  return creditBills.filter((bill) => {
+    if (bill.status !== 'active') return false;
+
+    if (options.dateMode === 'single' && options.selectedDate) {
+      if (bill.bill_date !== options.selectedDate) return false;
+    } else if (options.dateMode === 'range') {
+      if (options.dateFrom && bill.bill_date < options.dateFrom) return false;
+      if (options.dateTo && bill.bill_date > options.dateTo) return false;
+    }
+
+    if (options.statusFilter !== 'all' && bill.payment_status !== options.statusFilter) {
+      return false;
+    }
+
+    if (!q) return true;
+    return (
+      bill.bill_no.toLowerCase().includes(q) ||
+      bill.customer_name_snapshot.toLowerCase().includes(q) ||
+      (bill.note ?? '').toLowerCase().includes(q)
+    );
+  });
+}
+
+export interface CreditBillsSummary {
+  totalBills: number;
+  totalBillValue: number;
+  totalReceived: number;
+  totalOutstanding: number;
+}
+
+export function computeCreditBillsSummary(bills: BillBalance[]): CreditBillsSummary {
+  let totalBillValuePaise = 0;
+  let totalReceivedPaise = 0;
+  let totalOutstandingPaise = 0;
+
+  for (const bill of bills) {
+    if (bill.status !== 'active') continue;
+    totalBillValuePaise += Math.round(getEffectiveBillTotal(bill) * 100);
+    totalReceivedPaise += Math.round(bill.amount_paid * 100);
+    totalOutstandingPaise += Math.round(bill.outstanding_amount * 100);
+  }
+
+  return {
+    totalBills: bills.length,
+    totalBillValue: totalBillValuePaise / 100,
+    totalReceived: totalReceivedPaise / 100,
+    totalOutstanding: totalOutstandingPaise / 100,
+  };
+}
+
+interface RawBillSaleAllocRow {
+  bill_id: string | null;
+  amount: number | string;
+}
+
+export async function listCreditBills(options?: { forceRefresh?: boolean }): Promise<BillBalance[]> {
+  return appCache.fetch(
+    'bills:credit',
+    async () => {
+      const [billsRes, saleAllocRes] = await Promise.all([
+        fetchAllSalesPages<BillBalance>((from, to) =>
+          supabase
+            .from('bill_balances')
+            .select(
+              'bill_id, bill_no, customer_id, is_cash_customer, customer_name_snapshot, bill_date, subtotal, discount, final_total, total_returned, net_subtotal, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+            )
+            .eq('status', 'active')
+            .eq('is_cash_customer', false)
+            .order('bill_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+        fetchAllSalesPages<RawBillSaleAllocRow>((from, to) =>
+          supabase
+            .from('customer_payment_allocations')
+            .select('bill_id, amount, customer_payments!inner(payment_origin, status)')
+            .not('bill_id', 'is', null)
+            .in('status', ['active', 'refunded'])
+            .eq('customer_payments.payment_origin', 'bill_sale')
+            .eq('customer_payments.status', 'active')
+            .range(from, to)
+        ),
+      ]);
+
+      if (billsRes.error) {
+        throw formatSalesError(billsRes.error, 'Could not load credit bills.');
+      }
+      if (saleAllocRes.error) {
+        throw formatSalesError(saleAllocRes.error, 'Could not load credit bill payment history.');
+      }
+
+      const billSalePaidByBillId = new Map<string, number>();
+      for (const row of saleAllocRes.data ?? []) {
+        if (!row.bill_id) continue;
+        const amt = Number(row.amount) || 0;
+        const prev = billSalePaidByBillId.get(row.bill_id) ?? 0;
+        billSalePaidByBillId.set(row.bill_id, Math.round((prev + amt) * 100) / 100);
+      }
+
+      const normalizedBills = (billsRes.data ?? []).map(normalizeBillBalance);
+      return filterCreditBills(normalizedBills, billSalePaidByBillId);
+    },
+    { ttlMs: TTL.BILLS, tags: ['bills'], forceRefresh: options?.forceRefresh }
+  );
 }
 
 export async function listBills(options?: { forceRefresh?: boolean; limit?: number }): Promise<BillBalance[]> {

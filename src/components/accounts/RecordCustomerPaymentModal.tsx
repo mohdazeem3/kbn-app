@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IndianRupee, Loader2, Percent, Smartphone } from 'lucide-react';
 import { AlertBanner, Badge, Button, FieldWrap, Modal, TextInput } from '@/components/ui';
-import { addCustomerPayment, splitSettlementAcrossTargets, type SettlementTargetInput } from '@/services/accounts';
+import {
+  addCustomerPayment,
+  allocateAmountTopDown,
+  splitSettlementAcrossTargets,
+  type SettlementTargetInput,
+} from '@/services/accounts';
 import { formatDisplayDate, generateIdempotencyKey, getLocalIsoDate } from '@/services/inventory';
 import type { BillBalance, CustomerPaymentAllocationInput, PaymentMode } from '@/types/database';
 
@@ -29,6 +34,9 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+const NO_SPINNER_INPUT_CLASS =
+  'no-spinner [appearance:textfield] [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:[-webkit-appearance:none] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:hidden [&::-webkit-inner-spin-button]:[-webkit-appearance:none] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:hidden';
+
 export function RecordCustomerPaymentModal({
   open,
   customerId,
@@ -42,7 +50,7 @@ export function RecordCustomerPaymentModal({
   const [mode, setMode] = useState<PaymentMode>('cash');
   const [paymentDate, setPaymentDate] = useState(() => getLocalIsoDate());
   const [note, setNote] = useState('');
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [appliedAmountInput, setAppliedAmountInput] = useState('');
   const [discountInput, setDiscountInput] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey());
   const [saving, setSaving] = useState(false);
@@ -56,18 +64,22 @@ export function RecordCustomerPaymentModal({
         kind: 'opening_balance',
         id: openingBalanceId,
         title: 'Opening Balance',
-        meta: 'Previous balance due',
+        meta: '',
         outstanding: openingBalanceOutstanding,
       });
     }
     for (const bill of unpaidBills) {
       if (bill.status !== 'active' || bill.outstanding_amount <= 0) continue;
+      const billValue =
+        bill.net_subtotal ??
+        bill.final_total ??
+        (bill.discount ? bill.subtotal - bill.discount : bill.subtotal);
       list.push({
         key: `bill:${bill.bill_id}`,
         kind: 'bill',
         id: bill.bill_id,
         title: bill.bill_no,
-        meta: `${formatDisplayDate(bill.bill_date)} • Bill ₹${bill.subtotal.toLocaleString('en-IN')}`,
+        meta: `${formatDisplayDate(bill.bill_date)} • Bill ₹${billValue.toLocaleString('en-IN')}`,
         outstanding: bill.outstanding_amount,
       });
     }
@@ -79,46 +91,43 @@ export function RecordCustomerPaymentModal({
     setMode('cash');
     setPaymentDate(getLocalIsoDate());
     setNote('');
-    setAmounts({});
+    setAppliedAmountInput('');
     setDiscountInput('');
     setIdempotencyKey(generateIdempotencyKey());
     setError(null);
   }, [open]);
 
   const allocationSummary = useMemo(() => {
-    let totalApplied = 0;
-    let totalDueAcrossTargets = 0;
-    let selectedCount = 0;
-    let hasRowError = false;
-    const rowErrors: Record<string, string> = {};
-    const selectedTargets: SettlementTargetInput[] = [];
+    const totalDueAcrossTargets = roundMoney(
+      targets.reduce((sum, t) => roundMoney(sum + roundMoney(t.outstanding)), 0)
+    );
 
-    for (const t of targets) {
-      totalDueAcrossTargets = roundMoney(totalDueAcrossTargets + roundMoney(t.outstanding));
-      const raw = (amounts[t.key] ?? '').trim();
-      if (!raw) continue;
-      const val = Number(raw);
-      if (!Number.isFinite(val) || val < 0) {
-        rowErrors[t.key] = 'Enter a valid positive amount.';
-        hasRowError = true;
-        continue;
+    let totalApplied = 0;
+    let appliedError: string | null = null;
+    let allocatedByKey: Record<string, number> = {};
+    let selectedTargets: SettlementTargetInput[] = [];
+
+    const rawApplied = appliedAmountInput.trim();
+    if (rawApplied !== '') {
+      const parsedApplied = Number(rawApplied);
+      if (!Number.isFinite(parsedApplied) || parsedApplied < 0) {
+        appliedError = 'Enter a valid positive amount to apply.';
+      } else {
+        const roundedApplied = roundMoney(parsedApplied);
+        if (roundedApplied > 0) {
+          try {
+            const topDown = allocateAmountTopDown(targets, roundedApplied);
+            totalApplied = topDown.totalApplied;
+            allocatedByKey = topDown.allocatedByKey;
+            selectedTargets = topDown.selectedTargets;
+          } catch (err) {
+            appliedError =
+              err instanceof Error
+                ? err.message
+                : 'Amount to apply exceeds total outstanding balance.';
+          }
+        }
       }
-      const rounded = roundMoney(val);
-      if (rounded === 0) continue;
-      if (rounded > roundMoney(t.outstanding)) {
-        rowErrors[t.key] = `Cannot exceed due ₹${t.outstanding.toLocaleString('en-IN')}.`;
-        hasRowError = true;
-        continue;
-      }
-      totalApplied = roundMoney(totalApplied + rounded);
-      selectedCount++;
-      selectedTargets.push({
-        key: t.key,
-        kind: t.kind,
-        id: t.id,
-        appliedAmount: rounded,
-        outstanding: t.outstanding,
-      });
     }
 
     let discountAmount = 0;
@@ -130,10 +139,12 @@ export function RecordCustomerPaymentModal({
         discountError = 'Discount cannot be negative.';
       } else {
         discountAmount = roundMoney(parsedDiscount);
-        if (discountAmount > 0 && totalApplied === 0) {
-          discountError = 'Select at least one bill or opening balance first.';
-        } else if (discountAmount > totalApplied) {
-          discountError = `Discount cannot exceed settled amount (₹${totalApplied.toLocaleString('en-IN')}).`;
+        if (discountAmount > 0 && !appliedError && totalApplied === 0) {
+          discountError = 'Enter Amount to Apply first.';
+        } else if (!appliedError && discountAmount > totalApplied) {
+          discountError = `Discount cannot exceed Amount to Apply (₹${totalApplied.toLocaleString('en-IN')}).`;
+        } else if (discountAmount > totalDueAcrossTargets) {
+          discountError = `Discount cannot exceed total outstanding balance (₹${totalDueAcrossTargets.toLocaleString('en-IN')}).`;
         }
       }
     }
@@ -146,7 +157,7 @@ export function RecordCustomerPaymentModal({
       { appliedAmount: number; paidAmount: number; discountAmount: number }
     > = {};
 
-    if (selectedTargets.length > 0 && !hasRowError && !discountError) {
+    if (selectedTargets.length > 0 && !appliedError && !discountError) {
       try {
         const split = splitSettlementAcrossTargets(selectedTargets, discountAmount);
         amountToReceive = split.paymentAmount;
@@ -166,27 +177,23 @@ export function RecordCustomerPaymentModal({
       discountAmount,
       amountToReceive,
       remainingDue,
-      selectedCount,
-      hasRowError,
-      rowErrors,
+      selectedCount: selectedTargets.length,
+      appliedError,
       discountError,
+      allocatedByKey,
       paymentAllocations,
       discountAllocations,
       targetBreakdown,
     };
-  }, [targets, amounts, discountInput]);
-
-  const setRowAmount = (key: string, value: string) => {
-    setAmounts((prev) => ({ ...prev, [key]: value }));
-  };
+  }, [targets, appliedAmountInput, discountInput]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
     setError(null);
 
-    if (allocationSummary.hasRowError) {
-      setError('Fix the highlighted allocation amounts before saving.');
+    if (allocationSummary.appliedError) {
+      setError(allocationSummary.appliedError);
       return;
     }
     if (allocationSummary.discountError) {
@@ -194,7 +201,7 @@ export function RecordCustomerPaymentModal({
       return;
     }
     if (allocationSummary.totalApplied <= 0) {
-      setError('Enter an amount against at least one unpaid bill or opening balance.');
+      setError('Enter an Amount to Apply against the outstanding items.');
       return;
     }
     if (!paymentDate) {
@@ -232,7 +239,7 @@ export function RecordCustomerPaymentModal({
     <Modal
       open={open}
       title="Record Customer Payment"
-      subtitle={`Collect payment from ${customerName} and allocate it explicitly.`}
+      subtitle={customerName}
       onClose={onClose}
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
@@ -292,120 +299,142 @@ export function RecordCustomerPaymentModal({
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-bold text-leaf-900">
-                  Allocate to Bills / Opening Balance <span className="text-mango-600">*</span>
+                  Outstanding Bills &amp; Balances
                 </span>
-                {allocationSummary.selectedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAmounts({})}
-                    className="text-xs font-bold text-leaf-700 underline hover:text-leaf-950"
-                  >
-                    Clear all
-                  </button>
-                )}
+                <span className="text-xs font-extrabold text-mango-700 tabular-nums">
+                  Total Due: ₹{allocationSummary.totalDueAcrossTargets.toLocaleString('en-IN')}
+                </span>
               </div>
-              <p className="text-xs text-leaf-700">
-                Choose the exact amount applied to each item. Payments are never auto-distributed.
-              </p>
 
-              <div className="max-h-64 space-y-2.5 overflow-y-auto pr-1">
-                {targets.map((target) => {
-                  const val = amounts[target.key] ?? '';
-                  const rowErr = allocationSummary.rowErrors[target.key];
+              <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                {targets.map((target, idx) => {
+                  const allocated = allocationSummary.allocatedByKey[target.key] ?? 0;
+                  const breakdown = allocationSummary.targetBreakdown[target.key];
+                  const afterDue = roundMoney(Math.max(0, target.outstanding - allocated));
+                  const isSettled = allocated > 0 && afterDue === 0;
                   return (
                     <div
                       key={target.key}
                       className={`rounded-xl border p-3 transition-colors ${
-                        rowErr
-                          ? 'border-red-300 bg-red-50/40'
-                          : val && Number(val) > 0
-                            ? 'border-leaf-400 bg-leaf-50/50'
-                            : 'border-leaf-100 bg-cream-100/60'
+                        allocated > 0
+                          ? 'border-leaf-400 bg-leaf-50/60'
+                          : 'border-leaf-100 bg-cream-100/60'
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-leaf-100 px-1.5 text-[11px] font-extrabold text-leaf-800">
+                              #{idx + 1}
+                            </span>
                             <span className="font-bold text-leaf-950">{target.title}</span>
                             {target.kind === 'opening_balance' && (
                               <Badge tone="orange">Opening</Badge>
                             )}
                           </div>
-                          <p className="text-xs text-leaf-700">{target.meta}</p>
+                          {target.meta && (
+                            <p className="mt-0.5 text-xs text-leaf-700">{target.meta}</p>
+                          )}
                         </div>
-                        <div className="text-right">
-                          <span className="text-xs font-semibold text-leaf-600">Due</span>
-                          <p className="text-sm font-extrabold text-mango-700">
+                        <div className="text-right shrink-0">
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-leaf-600">
+                            Outstanding
+                          </span>
+                          <p className="tabular-nums text-sm font-extrabold text-mango-700">
                             ₹{target.outstanding.toLocaleString('en-IN')}
                           </p>
                         </div>
                       </div>
 
-                      <div className="mt-2.5 flex items-center gap-2">
-                        <div className="relative flex-1">
-                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-leaf-600">
-                            ₹
-                          </span>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            step="0.01"
-                            min="0"
-                            max={target.outstanding}
-                            placeholder="0"
-                            value={val}
-                            onChange={(e) => setRowAmount(target.key, e.target.value)}
-                            aria-label={`Amount for ${target.title}`}
-                            className="w-full rounded-lg border-2 border-leaf-200 bg-white py-2 pl-7 pr-3 text-sm font-bold text-leaf-950 focus:border-leaf-500 focus:outline-none"
-                          />
+                      {allocationSummary.totalApplied > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-leaf-200/60 pt-2 text-xs">
+                          {allocated > 0 ? (
+                            <>
+                              <span className="font-bold text-leaf-800 tabular-nums">
+                                Allocated: ₹{allocated.toLocaleString('en-IN')}
+                                {allocationSummary.discountAmount > 0 && breakdown
+                                  ? ` (Pay ₹${breakdown.paidAmount.toLocaleString('en-IN')} + Disc ₹${breakdown.discountAmount.toLocaleString('en-IN')})`
+                                  : ''}
+                              </span>
+                              <span
+                                className={`font-bold tabular-nums ${
+                                  isSettled ? 'text-emerald-700' : 'text-amber-800'
+                                }`}
+                              >
+                                {isSettled
+                                  ? 'Settled in full'
+                                  : `Balance left: ₹${afterDue.toLocaleString('en-IN')}`}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="font-medium text-stone-500">
+                              Allocated: ₹0 (not reached)
+                            </span>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setRowAmount(target.key, String(target.outstanding))}
-                          className="rounded-lg border border-leaf-300 bg-white px-3 py-2 text-xs font-bold text-leaf-800 hover:bg-leaf-100"
-                        >
-                          Full
-                        </button>
-                        {val && (
-                          <button
-                            type="button"
-                            onClick={() => setRowAmount(target.key, '')}
-                            className="rounded-lg px-2 py-2 text-xs font-bold text-leaf-600 hover:bg-leaf-100"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                      {rowErr && <p className="mt-1 text-xs font-semibold text-red-700">{rowErr}</p>}
-                      {!rowErr &&
-                        allocationSummary.discountAmount > 0 &&
-                        allocationSummary.targetBreakdown[target.key] && (
-                          <p className="mt-1.5 text-xs font-semibold text-leaf-700">
-                            Applied: ₹
-                            {allocationSummary.targetBreakdown[target.key].appliedAmount.toLocaleString(
-                              'en-IN'
-                            )}{' '}
-                            = Receive ₹
-                            {allocationSummary.targetBreakdown[target.key].paidAmount.toLocaleString(
-                              'en-IN'
-                            )}{' '}
-                            + Disc ₹
-                            {allocationSummary.targetBreakdown[target.key].discountAmount.toLocaleString(
-                              'en-IN'
-                            )}
-                          </p>
-                        )}
+                      )}
                     </div>
                   );
                 })}
               </div>
+
+              {/* Single Amount to Apply Input */}
+              <div className="rounded-xl border-2 border-leaf-200 bg-white p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="cust-pay-applied-amount"
+                    className="text-sm font-bold text-leaf-950"
+                  >
+                    Amount to Apply <span className="text-mango-600">*</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAppliedAmountInput(String(allocationSummary.totalDueAcrossTargets))
+                      }
+                      className="rounded-lg border border-leaf-300 bg-leaf-50 px-2.5 py-1 text-xs font-bold text-leaf-800 hover:bg-leaf-100"
+                    >
+                      Full (₹{allocationSummary.totalDueAcrossTargets.toLocaleString('en-IN')})
+                    </button>
+                    {appliedAmountInput && (
+                      <button
+                        type="button"
+                        onClick={() => setAppliedAmountInput('')}
+                        className="rounded-lg px-2 py-1 text-xs font-bold text-leaf-600 hover:bg-leaf-100"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative mt-2">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base font-bold text-leaf-600">
+                    ₹
+                  </span>
+                  <input
+                    id="cust-pay-applied-amount"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    max={allocationSummary.totalDueAcrossTargets}
+                    placeholder="0"
+                    value={appliedAmountInput}
+                    onChange={(e) => setAppliedAmountInput(e.target.value)}
+                    className={`${NO_SPINNER_INPUT_CLASS} w-full rounded-lg border-2 border-leaf-200 bg-white py-2.5 pl-8 pr-3 text-base font-extrabold text-leaf-950 tabular-nums focus:border-leaf-500 focus:outline-none`}
+                  />
+                </div>
+                {allocationSummary.appliedError && (
+                  <p className="mt-1 text-xs font-semibold text-red-700">
+                    {allocationSummary.appliedError}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FieldWrap
-                label="Discount (₹) (optional)"
-                hint="Waives part of the settled amount; reduces customer due without adding cash/UPI."
-              >
+              <FieldWrap label="Discount (₹)">
                 <div className="relative">
                   <Percent
                     className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-amber-600"
@@ -421,7 +450,7 @@ export function RecordCustomerPaymentModal({
                     placeholder="0"
                     value={discountInput}
                     onChange={(e) => setDiscountInput(e.target.value)}
-                    className="pl-9"
+                    className={`${NO_SPINNER_INPUT_CLASS} pl-9`}
                   />
                 </div>
                 {allocationSummary.discountError && (
@@ -431,7 +460,7 @@ export function RecordCustomerPaymentModal({
                 )}
               </FieldWrap>
 
-              <FieldWrap label="Note (optional)">
+              <FieldWrap label="Note">
                 <TextInput
                   id="cust-pay-note"
                   placeholder="e.g. UPI ref / settlement discount agreed"
@@ -444,7 +473,7 @@ export function RecordCustomerPaymentModal({
             <div className="space-y-2 rounded-xl border border-leaf-200 bg-leaf-50 px-4 py-3.5">
               <div className="flex items-center justify-between text-xs font-semibold text-leaf-700">
                 <span>
-                  Applied to Dues ({allocationSummary.selectedCount} item
+                  Amount Applied to Dues ({allocationSummary.selectedCount} item
                   {allocationSummary.selectedCount === 1 ? '' : 's'})
                 </span>
                 <span className="tabular-nums font-bold text-leaf-900">
@@ -494,7 +523,7 @@ export function RecordCustomerPaymentModal({
               disabled={
                 saving ||
                 allocationSummary.totalApplied <= 0 ||
-                allocationSummary.hasRowError ||
+                Boolean(allocationSummary.appliedError) ||
                 Boolean(allocationSummary.discountError)
               }
             >

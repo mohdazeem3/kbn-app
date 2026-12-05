@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Ban,
   Calendar,
+  Eye,
+  EyeOff,
   FileText,
   IndianRupee,
   Loader2,
@@ -104,6 +106,11 @@ export function CustomerAccountView({
   const [openingModalOpen, setOpeningModalOpen] = useState(false);
   const [statementModalOpen, setStatementModalOpen] = useState(false);
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
+  const [showOutstanding, setShowOutstanding] = useState(false);
+
+  useEffect(() => {
+    setShowOutstanding(false);
+  }, [customerId]);
 
   // Inline cancel payment state
   const [cancellingPaymentId, setCancellingPaymentId] = useState<string | null>(null);
@@ -513,15 +520,46 @@ export function CustomerAccountView({
           </div>
 
           <div className="rounded-2xl bg-cream-100 p-4 sm:p-5 text-right">
-            <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-leaf-600">
-              Current Outstanding Due
-            </p>
+            <div className="flex items-center justify-end gap-2.5">
+              <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-leaf-600">
+                Current Outstanding Due
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowOutstanding((prev) => !prev)}
+                aria-expanded={showOutstanding}
+                aria-label={
+                  showOutstanding
+                    ? 'Hide current outstanding balance'
+                    : 'Show current outstanding balance'
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-leaf-200 bg-white px-2.5 py-1 text-xs font-bold text-leaf-800 transition hover:bg-leaf-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500"
+              >
+                {showOutstanding ? (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                    <span>Hide</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-3.5 w-3.5" aria-hidden />
+                    <span>Show</span>
+                  </>
+                )}
+              </button>
+            </div>
             <p
               className={`tabular-nums mt-1 font-display text-3xl sm:text-4xl font-extrabold ${
-                balance.outstanding_balance > 0 ? 'text-mango-700' : 'text-leaf-800'
+                !showOutstanding
+                  ? 'text-leaf-950'
+                  : balance.outstanding_balance > 0
+                    ? 'text-mango-700'
+                    : 'text-leaf-800'
               }`}
             >
-              ₹{balance.outstanding_balance.toLocaleString('en-IN')}
+              {showOutstanding
+                ? `₹${balance.outstanding_balance.toLocaleString('en-IN')}`
+                : '₹••••••'}
             </p>
           </div>
         </div>

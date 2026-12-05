@@ -3,6 +3,7 @@ export type Page =
   | 'receive'
   | 'sale'
   | 'bills'
+  | 'credit-bills'
   | 'returns'
   | 'expenses'
   | 'stock'
@@ -15,6 +16,7 @@ export const pageTitles: Record<Page, string> = {
   receive: 'Receive Stock',
   sale: 'New Sale',
   bills: 'Sales History',
+  'credit-bills': 'Credit Bills',
   returns: 'Return / Refund',
   expenses: 'Expenses',
   stock: 'Stock',

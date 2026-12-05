@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Pencil, Phone, Search, UserPlus, Users } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Pencil, Phone, Search, UserPlus, Users } from 'lucide-react';
 import {
   AlertBanner,
   Badge,
@@ -47,6 +47,7 @@ export function CustomersPage({ isActive = true }: { isActive?: boolean } = {}) 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [showTotalDue, setShowTotalDue] = useState(false);
 
   const loadData = useCallback(async (isBackground = false) => {
     if (!isBackground) setLoading(true);
@@ -190,13 +191,38 @@ export function CustomersPage({ isActive = true }: { isActive?: boolean } = {}) 
           {/* Summary KPI Strip */}
           <div className="grid gap-5 sm:grid-cols-3">
             <Card className="p-6 sm:p-7">
-              <p className="text-base font-bold text-leaf-700">Total Customer Dues</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-base font-bold text-leaf-700">Total Customer Dues</p>
+                <button
+                  type="button"
+                  onClick={() => setShowTotalDue((prev) => !prev)}
+                  aria-expanded={showTotalDue}
+                  aria-label={showTotalDue ? 'Hide total customer dues' : 'Show total customer dues'}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-leaf-200 bg-cream-100 px-2.5 py-1 text-xs font-bold text-leaf-800 transition hover:bg-leaf-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500"
+                >
+                  {showTotalDue ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                      <span>Hide</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5" aria-hidden />
+                      <span>Show</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <p
                 className={`tabular-nums mt-2 font-display text-4xl sm:text-5xl font-extrabold tracking-tight ${
-                  counts.totalDue > 0 ? 'text-mango-700' : 'text-leaf-950'
+                  !showTotalDue
+                    ? 'text-leaf-950'
+                    : counts.totalDue > 0
+                      ? 'text-mango-700'
+                      : 'text-leaf-950'
                 }`}
               >
-                ₹{counts.totalDue.toLocaleString('en-IN')}
+                {showTotalDue ? `₹${counts.totalDue.toLocaleString('en-IN')}` : '₹••••••'}
               </p>
             </Card>
             <Card className="p-6 sm:p-7">

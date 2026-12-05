@@ -598,6 +598,82 @@ export async function getCustomerAccountDetail(
   );
 }
 
+export interface TopDownTargetInput {
+  key: string;
+  kind: 'bill' | 'opening_balance';
+  id: string;
+  outstanding: number;
+}
+
+export interface TopDownAllocationResult {
+  totalEligibleOutstanding: number;
+  totalApplied: number;
+  allocatedByKey: Record<string, number>;
+  selectedTargets: SettlementTargetInput[];
+}
+
+/**
+ * Deterministically allocates a single `amountToApply` across targets from top to bottom
+ * in their existing display order using integer paise arithmetic.
+ */
+export function allocateAmountTopDown(
+  targets: TopDownTargetInput[],
+  amountToApply: number
+): TopDownAllocationResult {
+  const appliedPaise = Math.round(amountToApply * 100);
+  if (!Number.isFinite(amountToApply) || appliedPaise < 0) {
+    throw new Error('Amount to apply must be zero or greater.');
+  }
+
+  let totalDuePaise = 0;
+  const seenKeys = new Set<string>();
+  const normalizedTargets: Array<TopDownTargetInput & { duePaise: number }> = [];
+
+  for (const t of targets) {
+    const duePaise = Math.round(t.outstanding * 100);
+    if (!Number.isFinite(t.outstanding) || duePaise <= 0) continue;
+    if (seenKeys.has(t.key)) {
+      throw new Error(`Duplicate allocation target: ${t.key}`);
+    }
+    seenKeys.add(t.key);
+    totalDuePaise += duePaise;
+    normalizedTargets.push({ ...t, duePaise });
+  }
+
+  if (appliedPaise > totalDuePaise) {
+    throw new Error(
+      `Amount to apply (₹${(appliedPaise / 100).toLocaleString('en-IN')}) cannot exceed total outstanding balance (₹${(totalDuePaise / 100).toLocaleString('en-IN')}).`
+    );
+  }
+
+  let remainingPaise = appliedPaise;
+  const allocatedByKey: Record<string, number> = {};
+  const selectedTargets: SettlementTargetInput[] = [];
+
+  for (const t of normalizedTargets) {
+    const allocPaise = Math.min(remainingPaise, t.duePaise);
+    remainingPaise -= allocPaise;
+    const allocAmount = allocPaise / 100;
+    allocatedByKey[t.key] = allocAmount;
+    if (allocPaise > 0) {
+      selectedTargets.push({
+        key: t.key,
+        kind: t.kind,
+        id: t.id,
+        appliedAmount: allocAmount,
+        outstanding: t.outstanding,
+      });
+    }
+  }
+
+  return {
+    totalEligibleOutstanding: totalDuePaise / 100,
+    totalApplied: appliedPaise / 100,
+    allocatedByKey,
+    selectedTargets,
+  };
+}
+
 export interface SettlementTargetInput {
   key: string;
   kind: 'bill' | 'opening_balance';

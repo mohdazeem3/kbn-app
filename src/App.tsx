@@ -3,6 +3,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { Dashboard } from '@/pages/Dashboard';
 import { NewSale } from '@/pages/NewSale';
 import { BillsPage } from '@/pages/BillsPage';
+import { CreditBillsPage } from '@/pages/CreditBillsPage';
 import { ExpensesPage } from '@/pages/ExpensesPage';
 import { ReceiveStock } from '@/pages/ReceiveStock';
 import { StockPage } from '@/pages/StockPage';
@@ -68,6 +69,14 @@ function AppPages() {
       {visited.has('bills') && (
         <div className={page === 'bills' ? undefined : 'hidden'} aria-hidden={page !== 'bills'}>
           <BillsPage onNavigate={handleNavigate} isActive={page === 'bills'} />
+        </div>
+      )}
+      {visited.has('credit-bills') && (
+        <div
+          className={page === 'credit-bills' ? undefined : 'hidden'}
+          aria-hidden={page !== 'credit-bills'}
+        >
+          <CreditBillsPage isActive={page === 'credit-bills'} />
         </div>
       )}
       {visited.has('returns') && (
