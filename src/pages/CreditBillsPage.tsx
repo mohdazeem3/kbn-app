@@ -13,27 +13,27 @@ import {
 import { BillDetailModal } from '@/components/sales/BillDetailModal';
 import { formatDisplayDate, getLocalIsoDate } from '@/services/inventory';
 import {
+  type CreditBillDisplayStatus,
+  type CreditBillStatusFilter,
   computeCreditBillsSummary,
   filterCreditBillsByDateAndStatus,
+  getCreditBillDisplayStatus,
   getEffectiveBillTotal,
   listCreditBills,
 } from '@/services/sales';
 import { useCacheInvalidation } from '@/services/cache';
-import type { BillBalance, PaymentStatus } from '@/types/database';
+import type { BillBalance } from '@/types/database';
 
 type DateFilterMode = 'single' | 'range' | 'all';
-type StatusFilter = 'all' | 'paid' | 'partial' | 'unpaid';
 
-function creditPaymentTone(status: PaymentStatus): 'green' | 'orange' | 'red' | 'neutral' {
+function creditPaymentTone(status: CreditBillDisplayStatus): 'green' | 'red' | 'neutral' {
   if (status === 'paid') return 'green';
-  if (status === 'partial') return 'orange';
   if (status === 'unpaid') return 'red';
   return 'neutral';
 }
 
-function creditPaymentLabel(status: PaymentStatus): string {
+function creditPaymentLabel(status: CreditBillDisplayStatus): string {
   if (status === 'paid') return 'PAID';
-  if (status === 'partial') return 'PARTIALLY PAID';
   if (status === 'unpaid') return 'UNPAID';
   return 'CANCELLED';
 }
@@ -48,7 +48,7 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
   const [selectedDate, setSelectedDate] = useState(() => getLocalIsoDate());
   const [dateFrom, setDateFrom] = useState(() => getLocalIsoDate());
   const [dateTo, setDateTo] = useState(() => getLocalIsoDate());
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<CreditBillStatusFilter>('all');
   const [query, setQuery] = useState('');
 
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
@@ -110,17 +110,15 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
 
   const statusCounts = useMemo(() => {
     let paid = 0;
-    let partial = 0;
     let unpaid = 0;
     for (const b of dateScopedBills) {
-      if (b.payment_status === 'paid') paid++;
-      else if (b.payment_status === 'partial') partial++;
-      else if (b.payment_status === 'unpaid') unpaid++;
+      const displayStatus = getCreditBillDisplayStatus(b);
+      if (displayStatus === 'paid') paid++;
+      else if (displayStatus === 'unpaid') unpaid++;
     }
     return {
       all: dateScopedBills.length,
       paid,
-      partial,
       unpaid,
     };
   }, [dateScopedBills]);
@@ -140,10 +138,9 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
 
   const summary = useMemo(() => computeCreditBillsSummary(filteredBills), [filteredBills]);
 
-  const statusTabs: { id: StatusFilter; label: string; count: number }[] = [
+  const statusTabs: { id: CreditBillStatusFilter; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: statusCounts.all },
     { id: 'paid', label: 'Paid', count: statusCounts.paid },
-    { id: 'partial', label: 'Partially Paid', count: statusCounts.partial },
     { id: 'unpaid', label: 'Unpaid', count: statusCounts.unpaid },
   ];
 
@@ -372,6 +369,7 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
                       {filteredBills.map((bill) => {
                         const billTotal = getEffectiveBillTotal(bill);
                         const hasReturns = (bill.total_returned ?? 0) > 0;
+                        const displayStatus = getCreditBillDisplayStatus(bill);
                         return (
                           <tr
                             key={bill.bill_id}
@@ -414,8 +412,8 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
                               ₹{bill.outstanding_amount.toLocaleString('en-IN')}
                             </td>
                             <td className="px-5 py-4 text-right whitespace-nowrap">
-                              <Badge tone={creditPaymentTone(bill.payment_status)}>
-                                {creditPaymentLabel(bill.payment_status)}
+                              <Badge tone={creditPaymentTone(displayStatus)}>
+                                {creditPaymentLabel(displayStatus)}
                               </Badge>
                             </td>
                           </tr>
@@ -430,6 +428,7 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
               <div className="space-y-3 md:hidden">
                 {filteredBills.map((bill) => {
                   const billTotal = getEffectiveBillTotal(bill);
+                  const displayStatus = getCreditBillDisplayStatus(bill);
                   return (
                     <Card
                       key={bill.bill_id}
@@ -453,8 +452,8 @@ export function CreditBillsPage({ isActive = true }: { isActive?: boolean } = {}
                               {formatDisplayDate(bill.bill_date)}
                             </p>
                           </div>
-                          <Badge tone={creditPaymentTone(bill.payment_status)}>
-                            {creditPaymentLabel(bill.payment_status)}
+                          <Badge tone={creditPaymentTone(displayStatus)}>
+                            {creditPaymentLabel(displayStatus)}
                           </Badge>
                         </div>
 

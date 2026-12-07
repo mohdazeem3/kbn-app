@@ -1,12 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, Search, X } from 'lucide-react';
 import { Button, LoadingCard, Modal } from '@/components/ui';
 import { BillDetailModal } from '@/components/sales/BillDetailModal';
+import { formatDisplayDate, getLocalIsoDate } from '@/services/inventory';
 import {
   type CollectionCategory,
   type CollectionsDrilldownData,
+  filterCollectionCategoryItems,
   getCollectionsDrilldownData,
 } from '@/services/collectionsDetail';
+
+const DATE_SELECTABLE_CATEGORIES = new Set<CollectionCategory>([
+  'cash_today_bills',
+  'old_dues',
+  'upi_received',
+  'customer_refunds',
+]);
 
 interface CollectionsDetailModalProps {
   open: boolean;
@@ -26,8 +35,31 @@ export function CollectionsDetailModal({
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
+  const [dateByCategory, setDateByCategory] = useState<
+    Partial<Record<CollectionCategory, string>>
+  >({});
+  const requestSeqRef = useRef(0);
 
-  // Sync state when modal opens
+  const todayDate = summaryDate || getLocalIsoDate();
+  const isDateSelectable = DATE_SELECTABLE_CATEGORIES.has(initialCategory);
+  const activeDate = isDateSelectable
+    ? (dateByCategory[initialCategory] ?? todayDate)
+    : todayDate;
+  const isViewingToday = activeDate === todayDate;
+
+  const handleCategoryDateChange = useCallback(
+    (nextDate: string) => {
+      if (!isDateSelectable) return;
+      const resolved = nextDate.trim() || todayDate;
+      setDateByCategory((prev) => ({
+        ...prev,
+        [initialCategory]: resolved,
+      }));
+    },
+    [initialCategory, isDateSelectable, todayDate]
+  );
+
+  // Clear search and selected bill when modal opens or category changes
   useEffect(() => {
     if (open) {
       setSearchQuery('');
@@ -36,67 +68,76 @@ export function CollectionsDetailModal({
   }, [open, initialCategory]);
 
   const loadData = useCallback(async () => {
-    if (!open || !summaryDate) return;
+    if (!open || !activeDate) return;
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const data = await getCollectionsDrilldownData(summaryDate);
-      setDrilldownData(data);
+      const data = await getCollectionsDrilldownData(activeDate);
+      if (seq === requestSeqRef.current) {
+        setDrilldownData(data);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load collections breakdown.');
+      if (seq === requestSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not load collections breakdown.');
+      }
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [open, summaryDate]);
+  }, [open, activeDate]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
+  // Ensure displayed data strictly matches activeDate
+  const activeDrilldownData =
+    drilldownData && drilldownData.summaryDate === activeDate ? drilldownData : null;
+
   // Dedicated single-category view (no category-switching tabs or buttons)
   const currentSummary = useMemo(() => {
-    if (!drilldownData) return null;
-    return drilldownData.categories[initialCategory];
-  }, [drilldownData, initialCategory]);
+    if (!activeDrilldownData) return null;
+    return activeDrilldownData.categories[initialCategory];
+  }, [activeDrilldownData, initialCategory]);
 
   const categoryTotalAmount = currentSummary?.totalAmount ?? 0;
   const categoryItemCount = currentSummary?.itemCount ?? 0;
 
-  // Filter items by search query (customer name, invoice/bill number, amount, or time)
-  const filteredItems = useMemo(() => {
-    if (!currentSummary) return [];
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return currentSummary.items;
-
-    return currentSummary.items.filter((item) => {
-      return (
-        item.customerName.toLowerCase().includes(q) ||
-        (item.billNo ?? '').toLowerCase().includes(q) ||
-        item.referenceNo.toLowerCase().includes(q) ||
-        item.amount.toString().includes(q) ||
-        item.timeFormatted.toLowerCase().includes(q)
-      );
-    });
+  const filteredSummary = useMemo(() => {
+    if (!currentSummary) {
+      return {
+        items: [],
+        itemCount: 0,
+        totalAmount: 0,
+        cashAmount: 0,
+        upiAmount: 0,
+        refundAmount: 0,
+      };
+    }
+    return filterCollectionCategoryItems(currentSummary.items, searchQuery);
   }, [currentSummary, searchQuery]);
 
-  const filteredTotal = useMemo(() => {
-    const sum = filteredItems.reduce((acc, it) => acc + it.amount, 0);
-    return Math.round(sum * 100) / 100;
-  }, [filteredItems]);
-
+  const filteredItems = filteredSummary.items;
   const isFiltered = searchQuery.trim().length > 0;
 
-  // Header subtitle format: "₹70,250 · 23 transactions" (with Cash/UPI split for old_dues)
+  // Header subtitle format: "(date · )₹70,250 (Cash ... · UPI ...) · 23 transactions"
   const headerSubtitle = currentSummary
-    ? initialCategory === 'old_dues'
-      ? `₹${categoryTotalAmount.toLocaleString('en-IN')} (Cash ₹${currentSummary.cashAmount.toLocaleString(
+    ? (() => {
+        const datePrefix = !isViewingToday ? `${formatDisplayDate(activeDate)} · ` : '';
+        const modeBreakdown =
+          initialCategory === 'old_dues'
+            ? ` (Cash ₹${currentSummary.cashAmount.toLocaleString(
+                'en-IN'
+              )} · UPI ₹${currentSummary.upiAmount.toLocaleString('en-IN')})`
+            : '';
+        return `${datePrefix}₹${categoryTotalAmount.toLocaleString(
           'en-IN'
-        )} · UPI ₹${currentSummary.upiAmount.toLocaleString('en-IN')}) · ${categoryItemCount} ${
+        )}${modeBreakdown} · ${categoryItemCount} ${
           categoryItemCount === 1 ? 'transaction' : 'transactions'
-        }`
-      : `₹${categoryTotalAmount.toLocaleString('en-IN')} · ${categoryItemCount} ${
-          categoryItemCount === 1 ? 'transaction' : 'transactions'
-        }`
+        }`;
+      })()
     : undefined;
 
   return (
@@ -119,46 +160,88 @@ export function CollectionsDetailModal({
           </div>
         )}
 
-        {loading && !drilldownData ? (
+        {/* Search & Independent Section Date Selector */}
+        <div className="shrink-0 flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400"
+              aria-hidden
+            />
+            <input
+              type="text"
+              placeholder="Search customer or invoice..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-xl border border-stone-200 bg-white py-2 pl-9 pr-8 text-xs sm:text-sm text-stone-900 placeholder-stone-400 focus:border-leaf-600 focus:outline-none focus:ring-1 focus:ring-leaf-600 shadow-2xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 p-0.5"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {isDateSelectable && (
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="relative flex items-center flex-1 sm:flex-initial">
+                <Calendar
+                  className="pointer-events-none absolute left-3 h-4 w-4 text-stone-400"
+                  aria-hidden
+                />
+                <input
+                  type="date"
+                  value={activeDate}
+                  max={todayDate}
+                  onChange={(e) => handleCategoryDateChange(e.target.value)}
+                  aria-label="Filter transactions by date"
+                  className="w-full sm:w-auto rounded-xl border border-stone-200 bg-white py-2 pl-9 pr-3 text-xs sm:text-sm font-semibold text-stone-900 focus:border-leaf-600 focus:outline-none focus:ring-1 focus:ring-leaf-600 shadow-2xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCategoryDateChange(todayDate)}
+                disabled={isViewingToday}
+                className={`rounded-xl border px-3 py-2 text-xs sm:text-sm font-bold transition whitespace-nowrap ${
+                  isViewingToday
+                    ? 'border-leaf-200 bg-leaf-50 text-leaf-700 cursor-default'
+                    : 'border-leaf-600 bg-leaf-600 text-white hover:bg-leaf-700 shadow-2xs cursor-pointer'
+                }`}
+                title={
+                  isViewingToday ? "Showing today's transactions" : "Return to today's transactions"
+                }
+              >
+                Today
+              </button>
+            </div>
+          )}
+        </div>
+
+        {loading && !currentSummary ? (
           <div className="flex-1 min-h-0 flex items-center justify-center">
             <LoadingCard label="Loading transactions…" />
           </div>
         ) : currentSummary ? (
           <>
-            {/* Search Input: small search field at the top */}
-            <div className="shrink-0 relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400"
-                aria-hidden
-              />
-              <input
-                type="text"
-                placeholder="Search customer or invoice..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-white py-2 pl-9 pr-8 text-xs sm:text-sm text-stone-900 placeholder-stone-400 focus:border-leaf-600 focus:outline-none focus:ring-1 focus:ring-leaf-600 shadow-2xs"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 p-0.5"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
             {/* Vertically scrollable transactions table */}
             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto border border-stone-200 rounded-xl bg-white shadow-2xs scrollbar-thin">
               {filteredItems.length === 0 ? (
                 <div className="flex-1 min-h-[200px] flex flex-col items-center justify-center p-8 text-center bg-stone-50/50">
                   {initialCategory === 'customer_refunds' && currentSummary.itemCount === 0 ? (
-                    <p className="text-sm font-semibold text-stone-500">No customer refunds today</p>
+                    <p className="text-sm font-semibold text-stone-500">
+                      {isViewingToday
+                        ? 'No customer refunds today'
+                        : `No customer refunds on ${formatDisplayDate(activeDate)}`}
+                    </p>
                   ) : currentSummary.itemCount === 0 ? (
                     <p className="text-sm font-semibold text-stone-500">
-                      No transactions recorded today
+                      {isViewingToday
+                        ? 'No transactions recorded today'
+                        : `No transactions recorded on ${formatDisplayDate(activeDate)}`}
                     </p>
                   ) : (
                     <div className="space-y-1">
@@ -457,19 +540,29 @@ export function CollectionsDetailModal({
             </div>
 
             {/* Concise Footer: "{count} transactions · Total ₹{total}" */}
-            <div className="shrink-0 flex items-center justify-between border-t border-stone-200 bg-stone-50/80 rounded-xl px-4 py-3 text-xs sm:text-sm">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 bg-stone-50/80 rounded-xl px-4 py-3 text-xs sm:text-sm">
               <div className="font-bold text-stone-900">
                 {isFiltered ? (
                   <span>
-                    Showing {filteredItems.length} of {categoryItemCount}{' '}
+                    Showing {filteredSummary.itemCount} of {categoryItemCount}{' '}
                     {categoryItemCount === 1 ? 'transaction' : 'transactions'} · Total ₹
-                    {Math.abs(filteredTotal).toLocaleString('en-IN')}
+                    {Math.abs(filteredSummary.totalAmount).toLocaleString('en-IN')}
+                    {initialCategory === 'old_dues'
+                      ? ` (Cash ₹${filteredSummary.cashAmount.toLocaleString(
+                          'en-IN'
+                        )} · UPI ₹${filteredSummary.upiAmount.toLocaleString('en-IN')})`
+                      : ''}
                   </span>
                 ) : (
                   <span>
                     {categoryItemCount}{' '}
                     {categoryItemCount === 1 ? 'transaction' : 'transactions'} · Total ₹
                     {categoryTotalAmount.toLocaleString('en-IN')}
+                    {initialCategory === 'old_dues'
+                      ? ` (Cash ₹${currentSummary.cashAmount.toLocaleString(
+                          'en-IN'
+                        )} · UPI ₹${currentSummary.upiAmount.toLocaleString('en-IN')})`
+                      : ''}
                   </span>
                 )}
               </div>

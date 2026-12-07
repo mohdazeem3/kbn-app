@@ -128,7 +128,7 @@ BEGIN
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Target customer opening balance not found.';
     END IF;
-    IF v_disc_customer <> v_target_customer THEN
+    IF v_disc_customer IS DISTINCT FROM v_target_customer THEN
       RAISE EXCEPTION 'Discount customer does not match opening balance customer.';
     END IF;
   END IF;
@@ -137,9 +137,11 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.validate_customer_payment_discount_allocation() FROM PUBLIC, anon;
+
 DROP TRIGGER IF EXISTS trg_validate_cpda ON public.customer_payment_discount_allocations;
 CREATE TRIGGER trg_validate_cpda
-  BEFORE INSERT ON public.customer_payment_discount_allocations
+  BEFORE INSERT OR UPDATE ON public.customer_payment_discount_allocations
   FOR EACH ROW
   EXECUTE FUNCTION public.validate_customer_payment_discount_allocation();
 
@@ -374,20 +376,27 @@ DECLARE
   v_ob_ids             uuid[] := ARRAY[]::uuid[];
   v_disc_bill_ids      uuid[] := ARRAY[]::uuid[];
   v_disc_ob_ids        uuid[] := ARRAY[]::uuid[];
-  v_all_bill_ids       uuid[] := ARRAY[]::uuid[];
-  v_all_ob_ids         uuid[] := ARRAY[]::uuid[];
   v_bill_id            uuid;
   v_ob_id              uuid;
   v_alloc_amt          numeric(12,2);
-  v_req_paid           numeric(12,2);
-  v_req_disc           numeric(12,2);
-  v_target_tot         numeric(12,2);
-  v_target_returns     numeric(12,2);
-  v_net_target_tot     numeric(12,2);
-  v_target_paid        numeric(12,2);
-  v_target_disc        numeric(12,2);
-  v_target_stat        text;
-  v_target_cust        uuid;
+  v_ord_bill_ids       uuid[] := ARRAY[]::uuid[];
+  v_ord_bill_dues      numeric(12,2)[] := ARRAY[]::numeric(12,2)[];
+  v_ord_bill_pay       numeric(12,2)[] := ARRAY[]::numeric(12,2)[];
+  v_ord_bill_disc      numeric(12,2)[] := ARRAY[]::numeric(12,2)[];
+  v_bill_count         integer := 0;
+  v_active_ob_id       uuid := NULL;
+  v_active_ob_due      numeric(12,2) := 0;
+  v_ob_pay             numeric(12,2) := 0;
+  v_ob_disc            numeric(12,2) := 0;
+  v_total_due          numeric(12,2) := 0;
+  v_target_due         numeric(12,2) := 0;
+  v_rem_pay            numeric(12,2) := 0;
+  v_rem_disc           numeric(12,2) := 0;
+  v_slice              numeric(12,2) := 0;
+  v_exp_pay_count      integer := 0;
+  v_exp_disc_count     integer := 0;
+  v_match_amt          numeric(12,2);
+  v_i                  integer;
   r                    record;
 BEGIN
   IF NOT public.is_authorized_user() THEN
@@ -451,7 +460,7 @@ BEGIN
     RAISE EXCEPTION 'Customer not found.';
   END IF;
 
-  -- Validate payment allocations
+  -- Validate payment allocations payload shape, positivity, and uniqueness
   IF v_amount > 0 THEN
     FOR r IN
       SELECT e.ord, e.value
@@ -487,17 +496,11 @@ BEGIN
           RAISE EXCEPTION 'Duplicate bill in payment allocations.';
         END IF;
         v_bill_ids := array_append(v_bill_ids, v_bill_id);
-        IF NOT (v_bill_id = ANY(v_all_bill_ids)) THEN
-          v_all_bill_ids := array_append(v_all_bill_ids, v_bill_id);
-        END IF;
       ELSE
         IF v_ob_id = ANY(v_ob_ids) THEN
           RAISE EXCEPTION 'Duplicate opening balance in payment allocations.';
         END IF;
         v_ob_ids := array_append(v_ob_ids, v_ob_id);
-        IF NOT (v_ob_id = ANY(v_all_ob_ids)) THEN
-          v_all_ob_ids := array_append(v_all_ob_ids, v_ob_id);
-        END IF;
       END IF;
 
       v_alloc_sum := v_alloc_sum + v_alloc_amt;
@@ -508,7 +511,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- Validate discount allocations
+  -- Validate discount allocations payload shape, positivity, and uniqueness
   IF v_discount > 0 THEN
     FOR r IN
       SELECT e.ord, e.value
@@ -544,17 +547,11 @@ BEGIN
           RAISE EXCEPTION 'Duplicate bill in discount allocations.';
         END IF;
         v_disc_bill_ids := array_append(v_disc_bill_ids, v_bill_id);
-        IF NOT (v_bill_id = ANY(v_all_bill_ids)) THEN
-          v_all_bill_ids := array_append(v_all_bill_ids, v_bill_id);
-        END IF;
       ELSE
         IF v_ob_id = ANY(v_disc_ob_ids) THEN
           RAISE EXCEPTION 'Duplicate opening balance in discount allocations.';
         END IF;
         v_disc_ob_ids := array_append(v_disc_ob_ids, v_ob_id);
-        IF NOT (v_ob_id = ANY(v_all_ob_ids)) THEN
-          v_all_ob_ids := array_append(v_all_ob_ids, v_ob_id);
-        END IF;
       END IF;
 
       v_disc_alloc_sum := v_disc_alloc_sum + v_alloc_amt;
@@ -565,108 +562,216 @@ BEGIN
     END IF;
   END IF;
 
-  -- Lock targets in global deterministic order
-  IF cardinality(v_all_ob_ids) > 0 THEN
-    PERFORM 1 FROM public.customer_opening_balances WHERE id = ANY(v_all_ob_ids) ORDER BY id FOR UPDATE;
-  END IF;
-  IF cardinality(v_all_bill_ids) > 0 THEN
-    PERFORM 1 FROM public.bills WHERE id = ANY(v_all_bill_ids) ORDER BY id FOR UPDATE;
-  END IF;
+  -- Lock all active targets for this customer in deterministic global lock order
+  PERFORM 1
+    FROM public.customer_opening_balances cob
+   WHERE cob.customer_id = p_customer_id
+     AND cob.status = 'active'
+   ORDER BY cob.id
+     FOR UPDATE;
 
-  -- Verify combined (payment + discount) against remaining due for every target bill
-  FOREACH v_bill_id IN ARRAY v_all_bill_ids LOOP
-    SELECT customer_id, final_total, status
-      INTO v_target_cust, v_target_tot, v_target_stat
-      FROM public.bills WHERE id = v_bill_id;
-    IF NOT FOUND OR v_target_cust IS DISTINCT FROM p_customer_id THEN
-      RAISE EXCEPTION 'Target bill does not belong to this customer.';
-    END IF;
-    IF v_target_stat <> 'active' THEN
-      RAISE EXCEPTION 'Cannot allocate payment or discount to a cancelled bill.';
-    END IF;
+  PERFORM 1
+    FROM public.bills b
+   WHERE b.customer_id = p_customer_id
+     AND b.status = 'active'
+   ORDER BY b.id
+     FOR UPDATE;
 
-    SELECT COALESCE(SUM(br.total_amount), 0)::numeric(12,2)
-      INTO v_target_returns
-      FROM public.bill_returns br
-     WHERE br.bill_id = v_bill_id;
-
-    v_net_target_tot := GREATEST(0, v_target_tot - v_target_returns);
-
-    SELECT COALESCE(SUM(cpa.amount), 0)::numeric(12,2)
-      INTO v_target_paid
-      FROM public.customer_payment_allocations cpa
-      JOIN public.customer_payments cp ON cp.id = cpa.customer_payment_id
-     WHERE cpa.bill_id = v_bill_id
-       AND cpa.status = 'active'
-       AND cp.status = 'active';
-
-    SELECT COALESCE(SUM(cpda.amount), 0)::numeric(12,2)
-      INTO v_target_disc
-      FROM public.customer_payment_discount_allocations cpda
-      JOIN public.customer_payment_discounts cpd ON cpd.id = cpda.customer_payment_discount_id
-     WHERE cpda.bill_id = v_bill_id
-       AND cpda.status = 'active'
-       AND cpd.status = 'active';
-
-    SELECT COALESCE(SUM(ROUND((e.value ->> 'amount')::numeric, 2)), 0)
-      INTO v_req_paid
-      FROM jsonb_array_elements(COALESCE(p_allocations, '[]'::jsonb)) AS e(value)
-     WHERE NULLIF(btrim(COALESCE(e.value ->> 'bill_id', '')), '')::uuid = v_bill_id;
-
-    SELECT COALESCE(SUM(ROUND((e.value ->> 'amount')::numeric, 2)), 0)
-      INTO v_req_disc
-      FROM jsonb_array_elements(COALESCE(p_discount_allocations, '[]'::jsonb)) AS e(value)
-     WHERE NULLIF(btrim(COALESCE(e.value ->> 'bill_id', '')), '')::uuid = v_bill_id;
-
-    IF (v_target_paid + v_target_disc + v_req_paid + v_req_disc) > v_net_target_tot THEN
-      RAISE EXCEPTION 'Combined payment and discount (%) exceeds remaining bill balance (%).',
-        (v_req_paid + v_req_disc), GREATEST(0, v_net_target_tot - v_target_paid - v_target_disc);
+  -- Compute eligible bill balances in required oldest-to-newest order
+  FOR r IN
+    SELECT
+      b.id,
+      b.final_total,
+      COALESCE((
+        SELECT SUM(br.total_amount)
+          FROM public.bill_returns br
+         WHERE br.bill_id = b.id
+      ), 0)::numeric(12,2) AS total_returned,
+      COALESCE((
+        SELECT SUM(cpa.amount)
+          FROM public.customer_payment_allocations cpa
+          JOIN public.customer_payments cp ON cp.id = cpa.customer_payment_id
+         WHERE cpa.bill_id = b.id
+           AND cpa.status = 'active'
+           AND cp.status = 'active'
+      ), 0)::numeric(12,2) AS active_paid,
+      COALESCE((
+        SELECT SUM(cpda.amount)
+          FROM public.customer_payment_discount_allocations cpda
+          JOIN public.customer_payment_discounts cpd ON cpd.id = cpda.customer_payment_discount_id
+         WHERE cpda.bill_id = b.id
+           AND cpda.status = 'active'
+           AND cpd.status = 'active'
+      ), 0)::numeric(12,2) AS active_disc
+    FROM public.bills b
+   WHERE b.customer_id = p_customer_id
+     AND b.status = 'active'
+   ORDER BY b.bill_date ASC, b.created_at ASC, b.id ASC
+  LOOP
+    v_target_due := GREATEST(0, (r.final_total - r.total_returned) - r.active_paid - r.active_disc);
+    IF v_target_due > 0 THEN
+      v_ord_bill_ids  := array_append(v_ord_bill_ids, r.id);
+      v_ord_bill_dues := array_append(v_ord_bill_dues, v_target_due);
+      v_total_due     := v_total_due + v_target_due;
     END IF;
   END LOOP;
 
-  -- Verify combined (payment + discount) against remaining due for every target opening balance
-  FOREACH v_ob_id IN ARRAY v_all_ob_ids LOOP
-    SELECT customer_id, amount, status
-      INTO v_target_cust, v_target_tot, v_target_stat
-      FROM public.customer_opening_balances WHERE id = v_ob_id;
-    IF NOT FOUND OR v_target_cust IS DISTINCT FROM p_customer_id THEN
-      RAISE EXCEPTION 'Target opening balance does not belong to this customer.';
+  -- Compute eligible active opening balance (settled only after all eligible bills)
+  SELECT
+    cob.id,
+    GREATEST(
+      0,
+      cob.amount
+      - COALESCE((
+          SELECT SUM(cpa.amount)
+            FROM public.customer_payment_allocations cpa
+            JOIN public.customer_payments cp ON cp.id = cpa.customer_payment_id
+           WHERE cpa.opening_balance_id = cob.id
+             AND cpa.status = 'active'
+             AND cp.status = 'active'
+        ), 0)::numeric(12,2)
+      - COALESCE((
+          SELECT SUM(cpda.amount)
+            FROM public.customer_payment_discount_allocations cpda
+            JOIN public.customer_payment_discounts cpd ON cpd.id = cpda.customer_payment_discount_id
+           WHERE cpda.opening_balance_id = cob.id
+             AND cpda.status = 'active'
+             AND cpd.status = 'active'
+        ), 0)::numeric(12,2)
+    )::numeric(12,2) AS ob_due
+    INTO v_active_ob_id, v_active_ob_due
+    FROM public.customer_opening_balances cob
+   WHERE cob.customer_id = p_customer_id
+     AND cob.status = 'active'
+   ORDER BY cob.created_at ASC, cob.id ASC
+   LIMIT 1;
+
+  IF FOUND AND v_active_ob_due > 0 THEN
+    v_total_due := v_total_due + v_active_ob_due;
+  ELSE
+    v_active_ob_id  := NULL;
+    v_active_ob_due := 0;
+  END IF;
+
+  IF (v_amount + v_discount) > v_total_due THEN
+    RAISE EXCEPTION 'Combined payment (%) and discount (%) exceeds total eligible outstanding balance (%).',
+      v_amount, v_discount, v_total_due;
+  END IF;
+
+  -- Sequential 4-step allocation:
+  -- 1. Discount -> Bills (oldest to newest)
+  -- 2. Payment -> Remaining Bills (oldest to newest)
+  -- 3. Leftover Discount -> Opening Balance (only if all bills settled)
+  -- 4. Leftover Payment -> Opening Balance (only if all bills settled)
+  v_rem_pay    := v_amount;
+  v_rem_disc   := v_discount;
+  v_bill_count := COALESCE(array_length(v_ord_bill_ids, 1), 0);
+
+  IF v_bill_count > 0 THEN
+    v_ord_bill_pay  := array_fill(0::numeric(12,2), ARRAY[v_bill_count]);
+    v_ord_bill_disc := array_fill(0::numeric(12,2), ARRAY[v_bill_count]);
+
+    FOR v_i IN 1..v_bill_count LOOP
+      IF v_rem_disc <= 0 THEN
+        EXIT;
+      END IF;
+      v_slice := LEAST(v_rem_disc, v_ord_bill_dues[v_i]);
+      IF v_slice > 0 THEN
+        v_ord_bill_disc[v_i] := v_slice;
+        v_rem_disc           := v_rem_disc - v_slice;
+        v_exp_disc_count     := v_exp_disc_count + 1;
+      END IF;
+    END LOOP;
+
+    FOR v_i IN 1..v_bill_count LOOP
+      IF v_rem_pay <= 0 THEN
+        EXIT;
+      END IF;
+      v_slice := LEAST(v_rem_pay, v_ord_bill_dues[v_i] - v_ord_bill_disc[v_i]);
+      IF v_slice > 0 THEN
+        v_ord_bill_pay[v_i] := v_slice;
+        v_rem_pay           := v_rem_pay - v_slice;
+        v_exp_pay_count     := v_exp_pay_count + 1;
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF v_rem_disc > 0 AND v_active_ob_id IS NOT NULL THEN
+    v_ob_disc  := LEAST(v_rem_disc, v_active_ob_due);
+    v_rem_disc := v_rem_disc - v_ob_disc;
+    IF v_ob_disc > 0 THEN
+      v_exp_disc_count := v_exp_disc_count + 1;
     END IF;
-    IF v_target_stat <> 'active' THEN
-      RAISE EXCEPTION 'Cannot allocate payment or discount to a cancelled opening balance.';
+  END IF;
+
+  IF v_rem_pay > 0 AND v_active_ob_id IS NOT NULL THEN
+    v_ob_pay  := LEAST(v_rem_pay, v_active_ob_due - v_ob_disc);
+    v_rem_pay := v_rem_pay - v_ob_pay;
+    IF v_ob_pay > 0 THEN
+      v_exp_pay_count := v_exp_pay_count + 1;
+    END IF;
+  END IF;
+
+  -- Enforce that client-supplied allocations match server-computed sequential allocation
+  IF v_amount > 0 THEN
+    IF jsonb_array_length(p_allocations) <> v_exp_pay_count THEN
+      RAISE EXCEPTION 'Payment allocations do not match oldest-to-newest sequential settlement order.';
     END IF;
 
-    SELECT COALESCE(SUM(cpa.amount), 0)::numeric(12,2)
-      INTO v_target_paid
-      FROM public.customer_payment_allocations cpa
-      JOIN public.customer_payments cp ON cp.id = cpa.customer_payment_id
-     WHERE cpa.opening_balance_id = v_ob_id
-       AND cpa.status = 'active'
-       AND cp.status = 'active';
-
-    SELECT COALESCE(SUM(cpda.amount), 0)::numeric(12,2)
-      INTO v_target_disc
-      FROM public.customer_payment_discount_allocations cpda
-      JOIN public.customer_payment_discounts cpd ON cpd.id = cpda.customer_payment_discount_id
-     WHERE cpda.opening_balance_id = v_ob_id
-       AND cpda.status = 'active'
-       AND cpd.status = 'active';
-
-    SELECT COALESCE(SUM(ROUND((e.value ->> 'amount')::numeric, 2)), 0)
-      INTO v_req_paid
-      FROM jsonb_array_elements(COALESCE(p_allocations, '[]'::jsonb)) AS e(value)
-     WHERE NULLIF(btrim(COALESCE(e.value ->> 'opening_balance_id', '')), '')::uuid = v_ob_id;
-
-    SELECT COALESCE(SUM(ROUND((e.value ->> 'amount')::numeric, 2)), 0)
-      INTO v_req_disc
-      FROM jsonb_array_elements(COALESCE(p_discount_allocations, '[]'::jsonb)) AS e(value)
-     WHERE NULLIF(btrim(COALESCE(e.value ->> 'opening_balance_id', '')), '')::uuid = v_ob_id;
-
-    IF (v_target_paid + v_target_disc + v_req_paid + v_req_disc) > v_target_tot THEN
-      RAISE EXCEPTION 'Combined payment and discount (%) exceeds remaining opening balance (%).',
-        (v_req_paid + v_req_disc), GREATEST(0, v_target_tot - v_target_paid - v_target_disc);
+    IF v_bill_count > 0 THEN
+      FOR v_i IN 1..v_bill_count LOOP
+        IF v_ord_bill_pay[v_i] > 0 THEN
+          SELECT ROUND((e.value ->> 'amount')::numeric, 2)
+            INTO v_match_amt
+            FROM jsonb_array_elements(p_allocations) AS e(value)
+           WHERE NULLIF(btrim(COALESCE(e.value ->> 'bill_id', '')), '')::uuid = v_ord_bill_ids[v_i];
+          IF NOT FOUND OR v_match_amt IS DISTINCT FROM v_ord_bill_pay[v_i] THEN
+            RAISE EXCEPTION 'Payment allocations must settle remaining bill balances oldest-to-newest before opening balance.';
+          END IF;
+        END IF;
+      END LOOP;
     END IF;
-  END LOOP;
+
+    IF v_ob_pay > 0 THEN
+      SELECT ROUND((e.value ->> 'amount')::numeric, 2)
+        INTO v_match_amt
+        FROM jsonb_array_elements(p_allocations) AS e(value)
+       WHERE NULLIF(btrim(COALESCE(e.value ->> 'opening_balance_id', '')), '')::uuid = v_active_ob_id;
+      IF NOT FOUND OR v_match_amt IS DISTINCT FROM v_ob_pay THEN
+        RAISE EXCEPTION 'Payment allocation to opening balance must occur only after all eligible bills are settled.';
+      END IF;
+    END IF;
+  END IF;
+
+  IF v_discount > 0 THEN
+    IF jsonb_array_length(p_discount_allocations) <> v_exp_disc_count THEN
+      RAISE EXCEPTION 'Discount allocations do not match oldest-to-newest sequential settlement order.';
+    END IF;
+
+    IF v_bill_count > 0 THEN
+      FOR v_i IN 1..v_bill_count LOOP
+        IF v_ord_bill_disc[v_i] > 0 THEN
+          SELECT ROUND((e.value ->> 'amount')::numeric, 2)
+            INTO v_match_amt
+            FROM jsonb_array_elements(p_discount_allocations) AS e(value)
+           WHERE NULLIF(btrim(COALESCE(e.value ->> 'bill_id', '')), '')::uuid = v_ord_bill_ids[v_i];
+          IF NOT FOUND OR v_match_amt IS DISTINCT FROM v_ord_bill_disc[v_i] THEN
+            RAISE EXCEPTION 'Discount allocations must settle bills oldest-to-newest before opening balance.';
+          END IF;
+        END IF;
+      END LOOP;
+    END IF;
+
+    IF v_ob_disc > 0 THEN
+      SELECT ROUND((e.value ->> 'amount')::numeric, 2)
+        INTO v_match_amt
+        FROM jsonb_array_elements(p_discount_allocations) AS e(value)
+       WHERE NULLIF(btrim(COALESCE(e.value ->> 'opening_balance_id', '')), '')::uuid = v_active_ob_id;
+      IF NOT FOUND OR v_match_amt IS DISTINCT FROM v_ob_disc THEN
+        RAISE EXCEPTION 'Discount allocation to opening balance must occur only after all eligible bills are settled.';
+      END IF;
+    END IF;
+  END IF;
 
   -- Insert actual cash/UPI payment (if > 0)
   IF v_amount > 0 THEN
@@ -680,21 +785,19 @@ BEGIN
     )
     RETURNING id INTO v_payment_id;
 
-    FOR r IN
-      SELECT e.value FROM jsonb_array_elements(p_allocations) AS e(value)
-    LOOP
-      v_bill_id   := NULLIF(btrim(COALESCE(r.value ->> 'bill_id', '')), '')::uuid;
-      v_ob_id     := NULLIF(btrim(COALESCE(r.value ->> 'opening_balance_id', '')), '')::uuid;
-      v_alloc_amt := ROUND((r.value ->> 'amount')::numeric, 2);
+    IF v_bill_count > 0 THEN
+      FOR v_i IN 1..v_bill_count LOOP
+        IF v_ord_bill_pay[v_i] > 0 THEN
+          INSERT INTO public.customer_payment_allocations (customer_payment_id, bill_id, amount)
+          VALUES (v_payment_id, v_ord_bill_ids[v_i], v_ord_bill_pay[v_i]);
+        END IF;
+      END LOOP;
+    END IF;
 
-      IF v_bill_id IS NOT NULL THEN
-        INSERT INTO public.customer_payment_allocations (customer_payment_id, bill_id, amount)
-        VALUES (v_payment_id, v_bill_id, v_alloc_amt);
-      ELSE
-        INSERT INTO public.customer_payment_allocations (customer_payment_id, opening_balance_id, amount)
-        VALUES (v_payment_id, v_ob_id, v_alloc_amt);
-      END IF;
-    END LOOP;
+    IF v_ob_pay > 0 AND v_active_ob_id IS NOT NULL THEN
+      INSERT INTO public.customer_payment_allocations (customer_payment_id, opening_balance_id, amount)
+      VALUES (v_payment_id, v_active_ob_id, v_ob_pay);
+    END IF;
   END IF;
 
   -- Insert settlement discount separately (if > 0)
@@ -709,21 +812,19 @@ BEGIN
     )
     RETURNING id INTO v_discount_id;
 
-    FOR r IN
-      SELECT e.value FROM jsonb_array_elements(p_discount_allocations) AS e(value)
-    LOOP
-      v_bill_id   := NULLIF(btrim(COALESCE(r.value ->> 'bill_id', '')), '')::uuid;
-      v_ob_id     := NULLIF(btrim(COALESCE(r.value ->> 'opening_balance_id', '')), '')::uuid;
-      v_alloc_amt := ROUND((r.value ->> 'amount')::numeric, 2);
+    IF v_bill_count > 0 THEN
+      FOR v_i IN 1..v_bill_count LOOP
+        IF v_ord_bill_disc[v_i] > 0 THEN
+          INSERT INTO public.customer_payment_discount_allocations (customer_payment_discount_id, bill_id, amount)
+          VALUES (v_discount_id, v_ord_bill_ids[v_i], v_ord_bill_disc[v_i]);
+        END IF;
+      END LOOP;
+    END IF;
 
-      IF v_bill_id IS NOT NULL THEN
-        INSERT INTO public.customer_payment_discount_allocations (customer_payment_discount_id, bill_id, amount)
-        VALUES (v_discount_id, v_bill_id, v_alloc_amt);
-      ELSE
-        INSERT INTO public.customer_payment_discount_allocations (customer_payment_discount_id, opening_balance_id, amount)
-        VALUES (v_discount_id, v_ob_id, v_alloc_amt);
-      END IF;
-    END LOOP;
+    IF v_ob_disc > 0 AND v_active_ob_id IS NOT NULL THEN
+      INSERT INTO public.customer_payment_discount_allocations (customer_payment_discount_id, opening_balance_id, amount)
+      VALUES (v_discount_id, v_active_ob_id, v_ob_disc);
+    END IF;
   END IF;
 
   RETURN COALESCE(v_payment_id, v_discount_id);
@@ -892,6 +993,67 @@ $$;
 
 REVOKE ALL ON FUNCTION public.cancel_customer_payment_discount(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cancel_customer_payment_discount(uuid, text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.cancel_customer_opening_balance(
+  p_opening_balance_id uuid,
+  p_reason             text DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $$
+DECLARE
+  v_status text;
+BEGIN
+  IF NOT public.is_authorized_user() THEN
+    RAISE EXCEPTION 'Not authorized. Please log in again.';
+  END IF;
+
+  SELECT status INTO v_status
+    FROM public.customer_opening_balances
+   WHERE id = p_opening_balance_id
+     FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Customer opening balance not found.';
+  END IF;
+  IF v_status = 'cancelled' THEN
+    RAISE EXCEPTION 'This opening balance is already cancelled.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.customer_payment_allocations cpa
+      JOIN public.customer_payments cp ON cp.id = cpa.customer_payment_id
+     WHERE cpa.opening_balance_id = p_opening_balance_id
+       AND cpa.status = 'active'
+       AND cp.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Cannot cancel opening balance while active customer payments are allocated to it. Cancel those payment(s) first.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.customer_payment_discount_allocations cpda
+      JOIN public.customer_payment_discounts cpd ON cpd.id = cpda.customer_payment_discount_id
+     WHERE cpda.opening_balance_id = p_opening_balance_id
+       AND cpda.status = 'active'
+       AND cpd.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Cannot cancel opening balance while active settlement discounts are allocated to it. Cancel those discount(s) first.';
+  END IF;
+
+  UPDATE public.customer_opening_balances
+     SET status        = 'cancelled',
+         cancelled_at  = now(),
+         cancel_reason = NULLIF(btrim(p_reason), '')
+   WHERE id = p_opening_balance_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.cancel_customer_opening_balance(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cancel_customer_opening_balance(uuid, text) TO authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 5. Update cancel_bill and process_bill_return to reverse active settlement

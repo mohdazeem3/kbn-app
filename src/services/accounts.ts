@@ -598,210 +598,265 @@ export async function getCustomerAccountDetail(
   );
 }
 
-export interface TopDownTargetInput {
-  key: string;
-  kind: 'bill' | 'opening_balance';
+export interface SortableBill {
+  bill_id: string;
+  bill_date: string;
+  created_at: string;
+}
+
+/**
+ * Sorts active unpaid bills oldest-to-newest matching PostgreSQL `add_customer_payment`:
+ * `bill_date ASC, created_at ASC, id ASC`.
+ */
+export function sortBillsOldestFirst<T extends SortableBill>(bills: readonly T[]): T[] {
+  return [...bills].sort((a, b) => {
+    const dateCmp = a.bill_date.localeCompare(b.bill_date);
+    if (dateCmp !== 0) return dateCmp;
+
+    const aCreated = Date.parse(a.created_at);
+    const bCreated = Date.parse(b.created_at);
+    if (Number.isFinite(aCreated) && Number.isFinite(bCreated)) {
+      if (aCreated !== bCreated) return aCreated - bCreated;
+    } else {
+      const createdCmp = a.created_at.localeCompare(b.created_at);
+      if (createdCmp !== 0) return createdCmp;
+    }
+
+    const aId = a.bill_id.toLowerCase();
+    const bId = b.bill_id.toLowerCase();
+    if (aId < bId) return -1;
+    if (aId > bId) return 1;
+    return 0;
+  });
+}
+
+export interface SequentialSettlementBillInput {
+  key?: string;
+  bill_id: string;
+  bill_date: string;
+  created_at: string;
+  outstanding: number;
+}
+
+export interface SequentialSettlementOpeningBalanceInput {
+  key?: string;
   id: string;
   outstanding: number;
 }
 
-export interface TopDownAllocationResult {
+export interface SequentialSettlementInput {
+  bills: readonly SequentialSettlementBillInput[];
+  openingBalance?: SequentialSettlementOpeningBalanceInput | null;
+  paymentAmount: number;
+  discountAmount?: number;
+}
+
+export interface SequentialSettlementBreakdownItem {
+  appliedAmount: number;
+  paidAmount: number;
+  discountAmount: number;
+  remainingAfter: number;
+}
+
+export interface SequentialSettlementResult {
   totalEligibleOutstanding: number;
   totalApplied: number;
+  paymentAmount: number;
+  discountAmount: number;
+  selectedCount: number;
+  orderedTargetKeys: string[];
   allocatedByKey: Record<string, number>;
-  selectedTargets: SettlementTargetInput[];
+  paymentAllocations: CustomerPaymentAllocationInput[];
+  discountAllocations: CustomerPaymentAllocationInput[];
+  targetBreakdown: Record<string, SequentialSettlementBreakdownItem>;
 }
 
 /**
- * Deterministically allocates a single `amountToApply` across targets from top to bottom
- * in their existing display order using integer paise arithmetic.
+ * Deterministically allocates settlement discount and cash/UPI payment sequentially
+ * in integer paise, matching PostgreSQL `add_customer_payment` 1-to-1:
+ *   1. Discount           -> unpaid bills oldest-to-newest (`bill_date ASC, created_at ASC, id ASC`)
+ *   2. Payment (cash/UPI) -> remaining unpaid bills oldest-to-newest
+ *   3. Leftover discount  -> opening balance (only after all bills reach 0 due)
+ *   4. Leftover payment   -> opening balance (only after all bills reach 0 due)
  */
-export function allocateAmountTopDown(
-  targets: TopDownTargetInput[],
-  amountToApply: number
-): TopDownAllocationResult {
-  const appliedPaise = Math.round(amountToApply * 100);
-  if (!Number.isFinite(amountToApply) || appliedPaise < 0) {
-    throw new Error('Amount to apply must be zero or greater.');
+export function allocateSequentialSettlement(
+  input: SequentialSettlementInput
+): SequentialSettlementResult {
+  const paymentPaise = Math.round(input.paymentAmount * 100);
+  if (!Number.isFinite(input.paymentAmount) || paymentPaise < 0) {
+    throw new Error('Payment amount must be zero or greater.');
   }
 
+  const discountInput = input.discountAmount ?? 0;
+  const discountPaise = Math.round(discountInput * 100);
+  if (!Number.isFinite(discountInput) || discountPaise < 0) {
+    throw new Error('Discount cannot be negative.');
+  }
+
+  const totalAppliedPaise = paymentPaise + discountPaise;
+  if (totalAppliedPaise <= 0) {
+    throw new Error('Enter a positive payment amount or discount.');
+  }
+
+  const seenBillIds = new Set<string>();
   let totalDuePaise = 0;
-  const seenKeys = new Set<string>();
-  const normalizedTargets: Array<TopDownTargetInput & { duePaise: number }> = [];
 
-  for (const t of targets) {
-    const duePaise = Math.round(t.outstanding * 100);
-    if (!Number.isFinite(t.outstanding) || duePaise <= 0) continue;
-    if (seenKeys.has(t.key)) {
-      throw new Error(`Duplicate allocation target: ${t.key}`);
+  const eligibleBills: Array<
+    SequentialSettlementBillInput & { resolvedKey: string; duePaise: number; payPaise: number; discPaise: number }
+  > = [];
+
+  for (const bill of input.bills) {
+    if (seenBillIds.has(bill.bill_id)) {
+      throw new Error(`Duplicate allocation target: bill:${bill.bill_id}`);
     }
-    seenKeys.add(t.key);
+    seenBillIds.add(bill.bill_id);
+
+    const duePaise = Math.round(bill.outstanding * 100);
+    if (!Number.isFinite(bill.outstanding) || duePaise <= 0) continue;
+
     totalDuePaise += duePaise;
-    normalizedTargets.push({ ...t, duePaise });
+    eligibleBills.push({
+      ...bill,
+      resolvedKey: bill.key ?? `bill:${bill.bill_id}`,
+      duePaise,
+      payPaise: 0,
+      discPaise: 0,
+    });
   }
 
-  if (appliedPaise > totalDuePaise) {
+  const sortedBills = sortBillsOldestFirst(eligibleBills);
+
+  let eligibleOb:
+    | (SequentialSettlementOpeningBalanceInput & {
+        resolvedKey: string;
+        duePaise: number;
+        payPaise: number;
+        discPaise: number;
+      })
+    | null = null;
+
+  if (input.openingBalance) {
+    const obDuePaise = Math.round(input.openingBalance.outstanding * 100);
+    if (Number.isFinite(input.openingBalance.outstanding) && obDuePaise > 0) {
+      totalDuePaise += obDuePaise;
+      eligibleOb = {
+        ...input.openingBalance,
+        resolvedKey: input.openingBalance.key ?? `ob:${input.openingBalance.id}`,
+        duePaise: obDuePaise,
+        payPaise: 0,
+        discPaise: 0,
+      };
+    }
+  }
+
+  if (totalAppliedPaise > totalDuePaise) {
     throw new Error(
-      `Amount to apply (₹${(appliedPaise / 100).toLocaleString('en-IN')}) cannot exceed total outstanding balance (₹${(totalDuePaise / 100).toLocaleString('en-IN')}).`
+      `Total settlement (₹${(totalAppliedPaise / 100).toLocaleString('en-IN')}) cannot exceed total outstanding balance (₹${(totalDuePaise / 100).toLocaleString('en-IN')}).`
     );
   }
 
-  let remainingPaise = appliedPaise;
-  const allocatedByKey: Record<string, number> = {};
-  const selectedTargets: SettlementTargetInput[] = [];
+  // Step 1: Apply discount to unpaid bills oldest-to-newest
+  let remainingDiscountPaise = discountPaise;
+  for (const bill of sortedBills) {
+    if (remainingDiscountPaise <= 0) break;
+    const allocPaise = Math.min(remainingDiscountPaise, bill.duePaise);
+    bill.discPaise = allocPaise;
+    remainingDiscountPaise -= allocPaise;
+  }
 
-  for (const t of normalizedTargets) {
-    const allocPaise = Math.min(remainingPaise, t.duePaise);
-    remainingPaise -= allocPaise;
-    const allocAmount = allocPaise / 100;
-    allocatedByKey[t.key] = allocAmount;
-    if (allocPaise > 0) {
-      selectedTargets.push({
-        key: t.key,
-        kind: t.kind,
-        id: t.id,
-        appliedAmount: allocAmount,
-        outstanding: t.outstanding,
-      });
+  // Step 2: Apply payment (cash/UPI) to remaining unpaid bills oldest-to-newest
+  let remainingPaymentPaise = paymentPaise;
+  for (const bill of sortedBills) {
+    if (remainingPaymentPaise <= 0) break;
+    const remainingBillDue = bill.duePaise - bill.discPaise;
+    if (remainingBillDue <= 0) continue;
+    const allocPaise = Math.min(remainingPaymentPaise, remainingBillDue);
+    bill.payPaise = allocPaise;
+    remainingPaymentPaise -= allocPaise;
+  }
+
+  // Step 3: Apply leftover discount to Opening Balance (only after all bills are settled)
+  if (eligibleOb && remainingDiscountPaise > 0) {
+    const allocPaise = Math.min(remainingDiscountPaise, eligibleOb.duePaise);
+    eligibleOb.discPaise = allocPaise;
+    remainingDiscountPaise -= allocPaise;
+  }
+
+  // Step 4: Apply leftover payment to Opening Balance (only after all bills are settled)
+  if (eligibleOb && remainingPaymentPaise > 0) {
+    const remainingObDue = eligibleOb.duePaise - eligibleOb.discPaise;
+    if (remainingObDue > 0) {
+      const allocPaise = Math.min(remainingPaymentPaise, remainingObDue);
+      eligibleOb.payPaise = allocPaise;
+      remainingPaymentPaise -= allocPaise;
+    }
+  }
+
+  const orderedTargetKeys: string[] = [];
+  const allocatedByKey: Record<string, number> = {};
+  const paymentAllocations: CustomerPaymentAllocationInput[] = [];
+  const discountAllocations: CustomerPaymentAllocationInput[] = [];
+  const targetBreakdown: Record<string, SequentialSettlementBreakdownItem> = {};
+  let selectedCount = 0;
+
+  for (const bill of sortedBills) {
+    const appliedPaise = bill.payPaise + bill.discPaise;
+    const paidAmount = bill.payPaise / 100;
+    const discAmount = bill.discPaise / 100;
+    const appliedAmount = appliedPaise / 100;
+    const remainingAfter = (bill.duePaise - appliedPaise) / 100;
+
+    orderedTargetKeys.push(bill.resolvedKey);
+    allocatedByKey[bill.resolvedKey] = appliedAmount;
+    targetBreakdown[bill.resolvedKey] = {
+      appliedAmount,
+      paidAmount,
+      discountAmount: discAmount,
+      remainingAfter,
+    };
+
+    if (appliedPaise > 0) selectedCount += 1;
+    if (bill.payPaise > 0) {
+      paymentAllocations.push({ bill_id: bill.bill_id, amount: paidAmount });
+    }
+    if (bill.discPaise > 0) {
+      discountAllocations.push({ bill_id: bill.bill_id, amount: discAmount });
+    }
+  }
+
+  if (eligibleOb) {
+    const appliedPaise = eligibleOb.payPaise + eligibleOb.discPaise;
+    const paidAmount = eligibleOb.payPaise / 100;
+    const discAmount = eligibleOb.discPaise / 100;
+    const appliedAmount = appliedPaise / 100;
+    const remainingAfter = (eligibleOb.duePaise - appliedPaise) / 100;
+
+    orderedTargetKeys.push(eligibleOb.resolvedKey);
+    allocatedByKey[eligibleOb.resolvedKey] = appliedAmount;
+    targetBreakdown[eligibleOb.resolvedKey] = {
+      appliedAmount,
+      paidAmount,
+      discountAmount: discAmount,
+      remainingAfter,
+    };
+
+    if (appliedPaise > 0) selectedCount += 1;
+    if (eligibleOb.payPaise > 0) {
+      paymentAllocations.push({ opening_balance_id: eligibleOb.id, amount: paidAmount });
+    }
+    if (eligibleOb.discPaise > 0) {
+      discountAllocations.push({ opening_balance_id: eligibleOb.id, amount: discAmount });
     }
   }
 
   return {
     totalEligibleOutstanding: totalDuePaise / 100,
-    totalApplied: appliedPaise / 100,
-    allocatedByKey,
-    selectedTargets,
-  };
-}
-
-export interface SettlementTargetInput {
-  key: string;
-  kind: 'bill' | 'opening_balance';
-  id: string;
-  appliedAmount: number;
-  outstanding?: number;
-}
-
-export interface SettlementSplitResult {
-  totalApplied: number;
-  discountAmount: number;
-  paymentAmount: number;
-  paymentAllocations: CustomerPaymentAllocationInput[];
-  discountAllocations: CustomerPaymentAllocationInput[];
-  targetBreakdown: Record<
-    string,
-    { appliedAmount: number; paidAmount: number; discountAmount: number }
-  >;
-}
-
-/**
- * Splits a settlement across selected targets using Approach A:
- * user enters applied settlement per target and an optional overall Discount (₹).
- * Allocates discount proportionally in integer paise (largest-remainder rounding)
- * so paid_i + discount_i = applied_i for every target and sums match exactly.
- */
-export function splitSettlementAcrossTargets(
-  targets: SettlementTargetInput[],
-  discountInput: number
-): SettlementSplitResult {
-  const validTargets: Array<SettlementTargetInput & { appliedPaise: number }> = [];
-  let totalAppliedPaise = 0;
-
-  for (const t of targets) {
-    const appliedPaise = Math.round(t.appliedAmount * 100);
-    if (!Number.isFinite(t.appliedAmount) || appliedPaise < 0) {
-      throw new Error('Every settlement allocation amount must be zero or greater.');
-    }
-    if (appliedPaise === 0) continue;
-    if (t.outstanding !== undefined) {
-      const duePaise = Math.round(t.outstanding * 100);
-      if (appliedPaise > duePaise) {
-        throw new Error(
-          `Applied settlement amount (₹${(appliedPaise / 100).toLocaleString('en-IN')}) cannot exceed outstanding due (₹${(duePaise / 100).toLocaleString('en-IN')}).`
-        );
-      }
-    }
-    totalAppliedPaise += appliedPaise;
-    validTargets.push({ ...t, appliedPaise });
-  }
-
-  if (validTargets.length === 0 || totalAppliedPaise <= 0) {
-    throw new Error('Select at least one unpaid bill or opening balance with a positive amount.');
-  }
-
-  const discountPaise = Math.round((discountInput || 0) * 100);
-  if (!Number.isFinite(discountInput) || discountPaise < 0) {
-    throw new Error('Discount cannot be negative.');
-  }
-  if (discountPaise > totalAppliedPaise) {
-    throw new Error(
-      `Discount (₹${(discountPaise / 100).toLocaleString('en-IN')}) cannot exceed total applied settlement (₹${(totalAppliedPaise / 100).toLocaleString('en-IN')}).`
-    );
-  }
-
-  const discPaiseByIndex = new Array<number>(validTargets.length).fill(0);
-  if (discountPaise === totalAppliedPaise) {
-    for (let i = 0; i < validTargets.length; i++) {
-      discPaiseByIndex[i] = validTargets[i].appliedPaise;
-    }
-  } else if (discountPaise > 0) {
-    let allocated = 0;
-    const remainders: Array<{ index: number; rem: number }> = [];
-    for (let i = 0; i < validTargets.length; i++) {
-      const numerator = validTargets[i].appliedPaise * discountPaise;
-      const floorVal = Math.floor(numerator / totalAppliedPaise);
-      discPaiseByIndex[i] = floorVal;
-      allocated += floorVal;
-      remainders.push({ index: i, rem: numerator % totalAppliedPaise });
-    }
-    let leftover = discountPaise - allocated;
-    remainders.sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : a.index - b.index));
-    for (const item of remainders) {
-      if (leftover <= 0) break;
-      if (discPaiseByIndex[item.index] < validTargets[item.index].appliedPaise) {
-        discPaiseByIndex[item.index] += 1;
-        leftover -= 1;
-      }
-    }
-  }
-
-  const paymentAllocations: CustomerPaymentAllocationInput[] = [];
-  const discountAllocations: CustomerPaymentAllocationInput[] = [];
-  const targetBreakdown: SettlementSplitResult['targetBreakdown'] = {};
-
-  for (let i = 0; i < validTargets.length; i++) {
-    const target = validTargets[i];
-    const discPaise = discPaiseByIndex[i];
-    const paidPaise = target.appliedPaise - discPaise;
-    const paidAmount = paidPaise / 100;
-    const discAmount = discPaise / 100;
-
-    targetBreakdown[target.key] = {
-      appliedAmount: target.appliedPaise / 100,
-      paidAmount,
-      discountAmount: discAmount,
-    };
-
-    if (paidPaise > 0) {
-      paymentAllocations.push(
-        target.kind === 'bill'
-          ? { bill_id: target.id, amount: paidAmount }
-          : { opening_balance_id: target.id, amount: paidAmount }
-      );
-    }
-    if (discPaise > 0) {
-      discountAllocations.push(
-        target.kind === 'bill'
-          ? { bill_id: target.id, amount: discAmount }
-          : { opening_balance_id: target.id, amount: discAmount }
-      );
-    }
-  }
-
-  return {
     totalApplied: totalAppliedPaise / 100,
+    paymentAmount: paymentPaise / 100,
     discountAmount: discountPaise / 100,
-    paymentAmount: (totalAppliedPaise - discountPaise) / 100,
+    selectedCount,
+    orderedTargetKeys,
+    allocatedByKey,
     paymentAllocations,
     discountAllocations,
     targetBreakdown,

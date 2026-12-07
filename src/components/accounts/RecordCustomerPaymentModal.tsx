@@ -3,9 +3,9 @@ import { IndianRupee, Loader2, Percent, Smartphone } from 'lucide-react';
 import { AlertBanner, Badge, Button, FieldWrap, Modal, TextInput } from '@/components/ui';
 import {
   addCustomerPayment,
-  allocateAmountTopDown,
-  splitSettlementAcrossTargets,
-  type SettlementTargetInput,
+  allocateSequentialSettlement,
+  sortBillsOldestFirst,
+  type SequentialSettlementBreakdownItem,
 } from '@/services/accounts';
 import { formatDisplayDate, generateIdempotencyKey, getLocalIsoDate } from '@/services/inventory';
 import type { BillBalance, CustomerPaymentAllocationInput, PaymentMode } from '@/types/database';
@@ -56,20 +56,17 @@ export function RecordCustomerPaymentModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const sortedUnpaidBills = useMemo(
+    () =>
+      sortBillsOldestFirst(
+        unpaidBills.filter((bill) => bill.status === 'active' && bill.outstanding_amount > 0)
+      ),
+    [unpaidBills]
+  );
+
   const targets = useMemo<AllocationTarget[]>(() => {
     const list: AllocationTarget[] = [];
-    if (openingBalanceId && openingBalanceOutstanding > 0) {
-      list.push({
-        key: `ob:${openingBalanceId}`,
-        kind: 'opening_balance',
-        id: openingBalanceId,
-        title: 'Opening Balance',
-        meta: '',
-        outstanding: openingBalanceOutstanding,
-      });
-    }
-    for (const bill of unpaidBills) {
-      if (bill.status !== 'active' || bill.outstanding_amount <= 0) continue;
+    for (const bill of sortedUnpaidBills) {
       const billValue =
         bill.net_subtotal ??
         bill.final_total ??
@@ -83,8 +80,18 @@ export function RecordCustomerPaymentModal({
         outstanding: bill.outstanding_amount,
       });
     }
+    if (openingBalanceId && openingBalanceOutstanding > 0) {
+      list.push({
+        key: `ob:${openingBalanceId}`,
+        kind: 'opening_balance',
+        id: openingBalanceId,
+        title: 'Opening Balance',
+        meta: '',
+        outstanding: openingBalanceOutstanding,
+      });
+    }
     return list;
-  }, [openingBalanceId, openingBalanceOutstanding, unpaidBills]);
+  }, [openingBalanceId, openingBalanceOutstanding, sortedUnpaidBills]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,31 +108,19 @@ export function RecordCustomerPaymentModal({
     const totalDueAcrossTargets = roundMoney(
       targets.reduce((sum, t) => roundMoney(sum + roundMoney(t.outstanding)), 0)
     );
+    const totalDuePaise = Math.round(totalDueAcrossTargets * 100);
 
-    let totalApplied = 0;
+    let appliedInputAmount = 0;
     let appliedError: string | null = null;
-    let allocatedByKey: Record<string, number> = {};
-    let selectedTargets: SettlementTargetInput[] = [];
-
     const rawApplied = appliedAmountInput.trim();
     if (rawApplied !== '') {
       const parsedApplied = Number(rawApplied);
       if (!Number.isFinite(parsedApplied) || parsedApplied < 0) {
         appliedError = 'Enter a valid positive amount to apply.';
       } else {
-        const roundedApplied = roundMoney(parsedApplied);
-        if (roundedApplied > 0) {
-          try {
-            const topDown = allocateAmountTopDown(targets, roundedApplied);
-            totalApplied = topDown.totalApplied;
-            allocatedByKey = topDown.allocatedByKey;
-            selectedTargets = topDown.selectedTargets;
-          } catch (err) {
-            appliedError =
-              err instanceof Error
-                ? err.message
-                : 'Amount to apply exceeds total outstanding balance.';
-          }
+        appliedInputAmount = roundMoney(parsedApplied);
+        if (Math.round(appliedInputAmount * 100) > totalDuePaise) {
+          appliedError = `Amount to apply (₹${appliedInputAmount.toLocaleString('en-IN')}) cannot exceed total outstanding balance (₹${totalDueAcrossTargets.toLocaleString('en-IN')}).`;
         }
       }
     }
@@ -139,45 +134,78 @@ export function RecordCustomerPaymentModal({
         discountError = 'Discount cannot be negative.';
       } else {
         discountAmount = roundMoney(parsedDiscount);
-        if (discountAmount > 0 && !appliedError && totalApplied === 0) {
-          discountError = 'Enter Amount to Apply first.';
-        } else if (!appliedError && discountAmount > totalApplied) {
-          discountError = `Discount cannot exceed Amount to Apply (₹${totalApplied.toLocaleString('en-IN')}).`;
-        } else if (discountAmount > totalDueAcrossTargets) {
+        const discountPaise = Math.round(discountAmount * 100);
+        const appliedPaise = Math.round(appliedInputAmount * 100);
+        if (!appliedError && appliedPaise > 0 && discountPaise > appliedPaise) {
+          discountError = `Discount cannot exceed Amount to Apply (₹${appliedInputAmount.toLocaleString('en-IN')}).`;
+        } else if (discountPaise > totalDuePaise) {
           discountError = `Discount cannot exceed total outstanding balance (₹${totalDueAcrossTargets.toLocaleString('en-IN')}).`;
         }
       }
     }
 
-    let amountToReceive = totalApplied;
+    let totalApplied = 0;
+    let amountToReceive = 0;
+    let selectedCount = 0;
+    let allocatedByKey: Record<string, number> = {};
     let paymentAllocations: CustomerPaymentAllocationInput[] = [];
     let discountAllocations: CustomerPaymentAllocationInput[] = [];
-    let targetBreakdown: Record<
-      string,
-      { appliedAmount: number; paidAmount: number; discountAmount: number }
-    > = {};
+    let targetBreakdown: Record<string, SequentialSettlementBreakdownItem> = {};
 
-    if (selectedTargets.length > 0 && !appliedError && !discountError) {
+    const hasAppliedAmount = appliedInputAmount > 0;
+    const hasDiscount = discountAmount > 0;
+    const effectivePaymentAmount = hasAppliedAmount
+      ? roundMoney((Math.round(appliedInputAmount * 100) - Math.round(discountAmount * 100)) / 100)
+      : 0;
+
+    if (!appliedError && !discountError && (hasAppliedAmount || hasDiscount) && targets.length > 0) {
       try {
-        const split = splitSettlementAcrossTargets(selectedTargets, discountAmount);
-        amountToReceive = split.paymentAmount;
-        paymentAllocations = split.paymentAllocations;
-        discountAllocations = split.discountAllocations;
-        targetBreakdown = split.targetBreakdown;
+        const sequential = allocateSequentialSettlement({
+          bills: sortedUnpaidBills.map((bill) => ({
+            key: `bill:${bill.bill_id}`,
+            bill_id: bill.bill_id,
+            bill_date: bill.bill_date,
+            created_at: bill.created_at,
+            outstanding: bill.outstanding_amount,
+          })),
+          openingBalance:
+            openingBalanceId && openingBalanceOutstanding > 0
+              ? {
+                  key: `ob:${openingBalanceId}`,
+                  id: openingBalanceId,
+                  outstanding: openingBalanceOutstanding,
+                }
+              : null,
+          paymentAmount: effectivePaymentAmount,
+          discountAmount,
+        });
+        totalApplied = sequential.totalApplied;
+        amountToReceive = sequential.paymentAmount;
+        selectedCount = sequential.selectedCount;
+        allocatedByKey = sequential.allocatedByKey;
+        paymentAllocations = sequential.paymentAllocations;
+        discountAllocations = sequential.discountAllocations;
+        targetBreakdown = sequential.targetBreakdown;
       } catch (err) {
-        discountError = err instanceof Error ? err.message : 'Invalid discount split.';
+        const msg = err instanceof Error ? err.message : 'Invalid settlement allocation.';
+        if (hasAppliedAmount) {
+          appliedError = msg;
+        } else {
+          discountError = msg;
+        }
       }
     }
 
     const remainingDue = roundMoney(Math.max(0, totalDueAcrossTargets - totalApplied));
 
     return {
+      appliedInputAmount,
       totalApplied,
       totalDueAcrossTargets,
       discountAmount,
       amountToReceive,
       remainingDue,
-      selectedCount: selectedTargets.length,
+      selectedCount,
       appliedError,
       discountError,
       allocatedByKey,
@@ -185,7 +213,14 @@ export function RecordCustomerPaymentModal({
       discountAllocations,
       targetBreakdown,
     };
-  }, [targets, appliedAmountInput, discountInput]);
+  }, [
+    targets,
+    sortedUnpaidBills,
+    openingBalanceId,
+    openingBalanceOutstanding,
+    appliedAmountInput,
+    discountInput,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,7 +236,7 @@ export function RecordCustomerPaymentModal({
       return;
     }
     if (allocationSummary.totalApplied <= 0) {
-      setError('Enter an Amount to Apply against the outstanding items.');
+      setError('Enter an Amount to Apply or Discount against the outstanding items.');
       return;
     }
     if (!paymentDate) {
@@ -446,7 +481,11 @@ export function RecordCustomerPaymentModal({
                     inputMode="decimal"
                     step="0.01"
                     min="0"
-                    max={allocationSummary.totalApplied > 0 ? allocationSummary.totalApplied : undefined}
+                    max={
+                      allocationSummary.appliedInputAmount > 0
+                        ? allocationSummary.appliedInputAmount
+                        : allocationSummary.totalDueAcrossTargets
+                    }
                     placeholder="0"
                     value={discountInput}
                     onChange={(e) => setDiscountInput(e.target.value)}

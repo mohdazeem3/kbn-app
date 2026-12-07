@@ -58,6 +58,62 @@ export interface CollectionsDrilldownData {
   allItems: CollectionDetailItem[];
 }
 
+export interface FilteredCollectionSummary {
+  items: CollectionDetailItem[];
+  itemCount: number;
+  totalAmount: number;
+  cashAmount: number;
+  upiAmount: number;
+  refundAmount: number;
+}
+
+/**
+ * Filters a category's transaction items by search query (customer, invoice/bill no,
+ * reference, amount, or time) and computes matching count, total, and Cash/UPI breakdown.
+ */
+export function filterCollectionCategoryItems(
+  items: CollectionDetailItem[],
+  searchQuery: string
+): FilteredCollectionSummary {
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = !q
+    ? items
+    : items.filter((item) => {
+        return (
+          item.customerName.toLowerCase().includes(q) ||
+          (item.billNo ?? '').toLowerCase().includes(q) ||
+          item.referenceNo.toLowerCase().includes(q) ||
+          item.amount.toString().includes(q) ||
+          item.timeFormatted.toLowerCase().includes(q)
+        );
+      });
+
+  let total = 0;
+  let cash = 0;
+  let upi = 0;
+  let refund = 0;
+
+  for (const item of filtered) {
+    if (item.isRefund) {
+      refund += Math.abs(item.amount);
+    } else if (item.mode === 'cash') {
+      cash += item.amount;
+    } else {
+      upi += item.amount;
+    }
+    total += item.amount;
+  }
+
+  return {
+    items: filtered,
+    itemCount: filtered.length,
+    totalAmount: Math.round(total * 100) / 100,
+    cashAmount: Math.round(cash * 100) / 100,
+    upiAmount: Math.round(upi * 100) / 100,
+    refundAmount: Math.round(refund * 100) / 100,
+  };
+}
+
 export interface RawPaymentAllocation {
   id: string;
   amount: number | string;
@@ -189,9 +245,10 @@ export function buildCollectionsDrilldownData(
   const paymentItems: CollectionDetailItem[] = [];
   const refundItems: CollectionDetailItem[] = [];
 
-  // Parse customer payments into granular collection items
+  // Parse customer payments into granular collection items (strictly by payment_date)
   for (const pay of payments) {
     if (pay.status !== 'active') continue;
+    if (summaryDate && pay.payment_date !== summaryDate) continue;
     const payAmt = Number(pay.amount) || 0;
     const mode = pay.mode === 'upi' ? 'upi' : 'cash';
     const customerName = pay.customer_name_snapshot || 'Cash Customer';
@@ -326,8 +383,9 @@ export function buildCollectionsDrilldownData(
     }
   }
 
-  // Parse customer refunds
+  // Parse customer refunds (strictly by refund_date)
   for (const ref of refunds) {
+    if (summaryDate && ref.refund_date !== summaryDate) continue;
     const refAmt = Number(ref.amount) || 0;
     const mode = ref.mode === 'upi' ? 'upi' : 'cash';
     const bill = Array.isArray(ref.bills) ? ref.bills[0] : ref.bills;

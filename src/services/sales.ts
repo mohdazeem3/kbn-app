@@ -258,12 +258,28 @@ export function filterCreditBills(
   });
 }
 
+export type CreditBillStatusFilter = 'all' | 'paid' | 'unpaid';
+export type CreditBillDisplayStatus = 'paid' | 'unpaid' | 'cancelled';
+
+/**
+ * Classifies a bill for the Credit History / Credit Bills view:
+ * - Cancelled bills remain 'cancelled'
+ * - Active bills with outstanding balance > ₹0 show as 'unpaid' (even if partially paid)
+ * - Active bills with ₹0 outstanding balance show as 'paid'
+ */
+export function getCreditBillDisplayStatus(
+  bill: Pick<BillBalance, 'status' | 'outstanding_amount'>
+): CreditBillDisplayStatus {
+  if (bill.status === 'cancelled') return 'cancelled';
+  return Math.round((bill.outstanding_amount || 0) * 100) > 0 ? 'unpaid' : 'paid';
+}
+
 export interface CreditBillsFilterOptions {
   dateMode: 'single' | 'range' | 'all';
   selectedDate?: string;
   dateFrom?: string;
   dateTo?: string;
-  statusFilter: 'all' | 'paid' | 'partial' | 'unpaid';
+  statusFilter: CreditBillStatusFilter;
   query?: string;
 }
 
@@ -282,8 +298,8 @@ export function filterCreditBillsByDateAndStatus(
       if (options.dateTo && bill.bill_date > options.dateTo) return false;
     }
 
-    if (options.statusFilter !== 'all' && bill.payment_status !== options.statusFilter) {
-      return false;
+    if (options.statusFilter !== 'all') {
+      if (getCreditBillDisplayStatus(bill) !== options.statusFilter) return false;
     }
 
     if (!q) return true;
