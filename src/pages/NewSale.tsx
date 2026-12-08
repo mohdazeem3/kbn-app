@@ -31,7 +31,7 @@ import {
   getLocalIsoDate,
   listStockBatches,
 } from '@/services/inventory';
-import { createBill, getBillDetail } from '@/services/sales';
+import { createBill, getBillDetail, resolveNewSalePaymentState } from '@/services/sales';
 import { listCustomerBalances } from '@/services/accounts';
 import { useCacheInvalidation } from '@/services/cache';
 import {
@@ -449,34 +449,41 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
     ? Math.max(0, Math.round((subtotal - discountVal) * 100) / 100)
     : Math.max(0, subtotal);
 
-  // Payment Calculations
-  const cashNum = parseNonNegativeMoney(paidCash);
-  const upiNum = parseNonNegativeMoney(paidUpi);
-  const paymentNumbersValid = !Number.isNaN(cashNum) && !Number.isNaN(upiNum);
+  // Payment Calculations (walk-in cash always syncs to finalTotal without overwriting registered entries)
+  const paymentState = resolveNewSalePaymentState({
+    buyerKind,
+    paymentChoice,
+    finalTotal,
+    paidCashInput: paidCash,
+    paidUpiInput: paidUpi,
+    openingBalance,
+  });
+  const {
+    isAutoWalkInCash,
+    paidCashInput: resolvedPaidCashInput,
+    cashNum,
+    upiNum,
+    paymentNumbersValid,
+    totalPaid,
+    closingBalance,
+    isOverpaid,
+    isCashCustomerWithCredit,
+  } = paymentState;
 
-  // 3. Paid Amount
-  const totalPaid = paymentNumbersValid ? Math.round((cashNum + upiNum) * 100) / 100 : 0;
-
-  // 4. Closing Balance Calculation
-  // For Registered: Closing Balance = Opening Balance + Final Bill Total - Paid Amount
-  // For Cash Customer: Closing Balance = 0 (Must pay full in cash/upi)
-  const closingBalance = useMemo(() => {
-    if (buyerKind === 'cash_customer') return 0;
-    return Math.round((openingBalance + finalTotal - totalPaid) * 100) / 100;
-  }, [buyerKind, openingBalance, finalTotal, totalPaid]);
-
-  const creditAmount = Math.round((finalTotal - totalPaid) * 100) / 100;
-  const isOverpaid = paymentNumbersValid && Math.round(totalPaid * 100) > Math.round(finalTotal * 100);
-  const isCashCustomerWithCredit =
-    buyerKind === 'cash_customer' && finalTotal > 0 && Math.round(creditAmount * 100) > 0;
+  useEffect(() => {
+    if (!isAutoWalkInCash) return;
+    setPaidCash((prev) => (prev === resolvedPaidCashInput ? prev : resolvedPaidCashInput));
+    setPaidUpi((prev) => (prev === '' ? prev : ''));
+  }, [isAutoWalkInCash, resolvedPaidCashInput]);
 
   const handleDiscountChange = (val: string) => {
     setDiscount(val);
     setFormError(null);
+    if (isAutoWalkInCash) return;
     const parsed = parseNonNegativeMoney(val);
     const dVal = Number.isNaN(parsed) ? 0 : parsed;
     const newFinal = Math.max(0, Math.round((subtotal - dVal) * 100) / 100);
-    if (buyerKind === 'cash_customer' || paymentChoice === 'cash') {
+    if (paymentChoice === 'cash') {
       setPaidCash(newFinal > 0 ? String(newFinal) : '');
       setPaidUpi('');
     } else if (paymentChoice === 'upi') {
@@ -967,14 +974,23 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                         min="0"
                         step="0.01"
                         placeholder="Cash Amount"
-                        value={paidCash}
+                        value={resolvedPaidCashInput}
+                        readOnly={isAutoWalkInCash}
                         onChange={(e) => {
+                          if (isAutoWalkInCash) return;
                           setPaidCash(e.target.value);
                           setFormError(null);
                         }}
                         disabled={saving}
                         aria-label="Cash amount paid"
-                        className="!h-9 !py-1.5 !text-sm font-bold rounded-lg"
+                        title={
+                          isAutoWalkInCash
+                            ? 'Walk-in customer bills automatically pay the full final total in cash'
+                            : undefined
+                        }
+                        className={`!h-9 !py-1.5 !text-sm font-bold rounded-lg ${
+                          isAutoWalkInCash ? 'bg-mango-50/50 border-mango-300 text-leaf-950' : ''
+                        }`}
                       />
                     </div>
                   )}

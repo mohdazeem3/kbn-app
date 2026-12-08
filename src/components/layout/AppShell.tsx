@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Apple,
   BookUser,
@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import {
+  formatShortcutHint,
+  PAGE_TO_SHORTCUT_DIGIT,
+  resolveNavigationShortcutTarget,
+} from '@/lib/navigationShortcuts';
 import type { Page } from '@/pages/pageTypes';
 
 interface NavItem {
@@ -49,12 +54,44 @@ interface ShellProps {
 }
 
 export function AppShell({ page, onNavigate, children }: ShellProps) {
+  const { session } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
+
+  const allowedPages = useMemo(
+    () => new Set<Page>(navItems.map((item) => item.id)),
+    []
+  );
+
+  useEffect(() => {
+    if (!session) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const targetPage = resolveNavigationShortcutTarget({
+        event: e,
+        isAuthenticated: Boolean(session),
+        allowedPages,
+        hasOpenOverlay: mobileOpen,
+        overlayRoot: typeof document !== 'undefined' ? document : null,
+      });
+      if (!targetPage) return;
+
+      e.preventDefault();
+      setMobileOpen(false);
+      onNavigateRef.current(targetPage);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [session, allowedPages, mobileOpen]);
 
   const navList = (
     <nav className="flex flex-col gap-2" aria-label="Main">
       {navItems.map((item) => {
         const active = page === item.id;
+        const shortcutDigit = PAGE_TO_SHORTCUT_DIGIT[item.id];
+        const shortcutHint = formatShortcutHint(item.id);
         return (
           <button
             key={item.id}
@@ -63,6 +100,8 @@ export function AppShell({ page, onNavigate, children }: ShellProps) {
               setMobileOpen(false);
             }}
             aria-current={active ? 'page' : undefined}
+            aria-keyshortcuts={shortcutDigit ? `Alt+${shortcutDigit}` : undefined}
+            title={shortcutHint ? `${item.label} (${shortcutHint})` : item.label}
             className={`flex items-center gap-4 rounded-xl px-4 py-3.5 text-left transition-colors duration-150 ${active
               ? 'bg-leaf-600 text-white shadow-sm'
               : 'text-leaf-900 hover:bg-leaf-100'
@@ -73,8 +112,22 @@ export function AppShell({ page, onNavigate, children }: ShellProps) {
               strokeWidth={2.25}
               aria-hidden
             />
-            <span className="min-w-0">
-              <span className="block text-base font-bold leading-tight">{item.label}</span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between gap-1.5">
+                <span className="block truncate text-base font-bold leading-tight">{item.label}</span>
+                {shortcutHint && (
+                  <kbd
+                    aria-hidden="true"
+                    className={`hidden sm:inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 font-sans text-[10px] font-semibold tracking-tight ${
+                      active
+                        ? 'border-white/25 bg-white/15 text-white/90'
+                        : 'border-leaf-200/80 bg-cream-50/90 text-leaf-600'
+                    }`}
+                  >
+                    {shortcutHint}
+                  </kbd>
+                )}
+              </span>
               <span
                 className={`block text-sm leading-tight ${active ? 'text-leaf-100' : 'text-leaf-600'
                   }`}
@@ -111,7 +164,12 @@ export function AppShell({ page, onNavigate, children }: ShellProps) {
 
       {/* Mobile drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div
+          className="fixed inset-0 z-40 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
             className="absolute inset-0 bg-leaf-950/40"
             onClick={() => setMobileOpen(false)}

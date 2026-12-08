@@ -234,6 +234,88 @@ async function fetchAllSalesPages<T>(
   return { data: all, error: null };
 }
 
+export interface NewSalePaymentResolutionInput {
+  buyerKind: 'cash_customer' | 'registered';
+  paymentChoice: 'cash' | 'upi' | 'credit' | 'split';
+  finalTotal: number;
+  paidCashInput: string;
+  paidUpiInput: string;
+  openingBalance?: number;
+}
+
+export interface NewSalePaymentResolution {
+  isAutoWalkInCash: boolean;
+  paidCashInput: string;
+  paidUpiInput: string;
+  cashNum: number;
+  upiNum: number;
+  paymentNumbersValid: boolean;
+  totalPaid: number;
+  closingBalance: number;
+  creditAmount: number;
+  isOverpaid: boolean;
+  isCashCustomerWithCredit: boolean;
+}
+
+function parseNonNegativeSaleMoney(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0) return NaN;
+  return Math.round(num * 100) / 100;
+}
+
+/**
+ * Resolves Cash/UPI amounts, totals, and closing balance for New Sale.
+ * For walk-in Cash Customer sales in Cash mode, Cash always equals finalTotal
+ * and UPI stays empty/0; registered customers and non-cash modes keep manual entries.
+ */
+export function resolveNewSalePaymentState(
+  input: NewSalePaymentResolutionInput
+): NewSalePaymentResolution {
+  const safeFinalTotal = Math.max(0, Math.round(input.finalTotal * 100) / 100);
+  const safeOpeningBalance = Math.round((input.openingBalance ?? 0) * 100) / 100;
+  const isAutoWalkInCash =
+    input.buyerKind === 'cash_customer' && input.paymentChoice === 'cash';
+
+  const resolvedCashInput = isAutoWalkInCash
+    ? safeFinalTotal > 0
+      ? String(safeFinalTotal)
+      : ''
+    : input.paidCashInput;
+  const resolvedUpiInput = isAutoWalkInCash ? '' : input.paidUpiInput;
+
+  const cashNum = isAutoWalkInCash ? safeFinalTotal : parseNonNegativeSaleMoney(resolvedCashInput);
+  const upiNum = isAutoWalkInCash ? 0 : parseNonNegativeSaleMoney(resolvedUpiInput);
+  const paymentNumbersValid = !Number.isNaN(cashNum) && !Number.isNaN(upiNum);
+  const totalPaid = paymentNumbersValid ? Math.round((cashNum + upiNum) * 100) / 100 : 0;
+
+  const closingBalance =
+    input.buyerKind === 'cash_customer'
+      ? 0
+      : Math.round((safeOpeningBalance + safeFinalTotal - totalPaid) * 100) / 100;
+
+  const creditAmount = Math.round((safeFinalTotal - totalPaid) * 100) / 100;
+  const isOverpaid =
+    paymentNumbersValid && Math.round(totalPaid * 100) > Math.round(safeFinalTotal * 100);
+  const isCashCustomerWithCredit =
+    input.buyerKind === 'cash_customer' && safeFinalTotal > 0 && Math.round(creditAmount * 100) > 0;
+
+  return {
+    isAutoWalkInCash,
+    paidCashInput: resolvedCashInput,
+    paidUpiInput: resolvedUpiInput,
+    cashNum,
+    upiNum,
+    paymentNumbersValid,
+    totalPaid,
+    closingBalance,
+    creditAmount,
+    isOverpaid,
+    isCashCustomerWithCredit,
+  };
+}
+
 export function getEffectiveBillTotal(bill: BillBalance): number {
   const baseTotal =
     bill.final_total ?? (bill.discount ? bill.subtotal - bill.discount : bill.subtotal);
