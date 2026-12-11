@@ -17,6 +17,7 @@ import {
 import { BillReturnModal } from '@/components/sales/BillReturnModal';
 import { supabase } from '@/lib/supabase';
 import { formatDisplayDate } from '@/services/inventory';
+import { formatSeparatedPackageTotals } from '@/services/unitHelpers';
 import { listBills } from '@/services/sales';
 import type { BillBalance, BillReturn } from '@/types/database';
 import type { Page } from './pageTypes';
@@ -62,6 +63,7 @@ export function ReturnsPage({ onNavigate, isActive = true }: ReturnsPageProps) {
           customer_name_snapshot,
           return_date,
           total_boxes,
+          total_trays,
           total_amount,
           refund_amount,
           refund_mode,
@@ -303,7 +305,11 @@ export function ReturnsPage({ onNavigate, isActive = true }: ReturnsPageProps) {
                         Returned Goods
                       </span>
                       <p className="text-base sm:text-lg font-black text-leaf-950 tabular-nums">
-                        {ret.total_boxes} boxes • ₹{Number(ret.total_amount).toLocaleString('en-IN')}
+                        {formatSeparatedPackageTotals({
+                          boxes: Number(ret.total_boxes || 0),
+                          trays: Number(ret.total_trays ?? 0),
+                        })}{' '}
+                        • ₹{Number(ret.total_amount).toLocaleString('en-IN')}
                       </p>
                       {isRefunded && (
                         <span className="text-xs font-bold text-emerald-800 tabular-nums">

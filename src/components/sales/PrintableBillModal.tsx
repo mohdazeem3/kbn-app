@@ -10,6 +10,11 @@ import { ThermalPrintBar } from '@/components/common/ThermalPrintBar';
 import { useQzThermalPrinter } from '@/services/qzService';
 import { KBN_LOGO_DATA_URL } from '@/assets/kbnLogoBase64';
 import { downloadBillReceiptPdf } from '@/services/receiptPdfService';
+import {
+  formatQtyWithKg,
+  normalizeInventoryUnit,
+  summarizePackageCounts,
+} from '@/services/unitHelpers';
 import type { BillDetail } from '@/types/database';
 
 export interface CustomerBalanceSummary {
@@ -131,11 +136,12 @@ export function PrintableBillModal({
     };
   }, [billId, initialBillDetail, balanceSummary]);
 
-  // Total boxes calculation
-  const totalBoxes = useMemo(() => {
-    if (!detail) return 0;
-    return detail.items.reduce((sum, item) => sum + item.boxes, 0);
+  // Total boxes and trays separated cleanly (never combine boxes + trays)
+  const { boxes: totalBoxes, trays: totalTrays, trayKg: totalTrayKg } = useMemo(() => {
+    if (!detail) return { boxes: 0, trays: 0, trayKg: 0 };
+    return summarizePackageCounts(detail.items, (item) => item.boxes, (item) => item.unit);
   }, [detail]);
+  const hasAnyTrays = totalTrays > 0;
 
   // Payment breakdown (Cash / UPI)
   const paymentBreakdown = useMemo(() => {
@@ -320,30 +326,42 @@ export function PrintableBillModal({
                     <tr className="border-b border-stone-800 font-bold">
                       <th className="py-1 text-left w-6">#</th>
                       <th className="py-1 text-left">Item</th>
-                      <th className="py-1 text-center w-10">Bx</th>
-                      <th className="py-1 text-right w-12">Rate</th>
+                      <th className="py-1 text-center w-12">{hasAnyTrays ? 'Qty' : 'Bx'}</th>
+                      <th className="py-1 text-right w-14">Rate</th>
                       <th className="py-1 text-right w-14">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-dotted divide-stone-400">
-                    {items.map((item, idx) => (
-                      <tr key={item.id} className="align-top">
-                        <td className="py-1 font-bold">{idx + 1}</td>
-                        <td className="py-1 font-bold pr-1">
-                          <div>{item.fruit_name_snapshot}</div>
-                          <div className="text-[10px] font-semibold text-black">
-                            {item.variety_name_snapshot}
-                          </div>
-                        </td>
-                        <td className="py-1 text-center font-black">{item.boxes}</td>
-                        <td className="py-1 text-right font-bold tabular-nums">
-                          {item.sell_rate}
-                        </td>
-                        <td className="py-1 text-right font-black tabular-nums">
-                          {item.line_total}
-                        </td>
-                      </tr>
-                    ))}
+                    {items.map((item, idx) => {
+                      const itemUnit = normalizeInventoryUnit(item.unit);
+                      return (
+                        <tr key={item.id} className="align-top">
+                          <td className="py-1 font-bold">{idx + 1}</td>
+                          <td className="py-1 font-bold pr-1">
+                            <div>{item.fruit_name_snapshot}</div>
+                            <div className="text-[10px] font-semibold text-black">
+                              {item.variety_name_snapshot}
+                            </div>
+                          </td>
+                          <td className="py-1 text-center font-black">
+                            {itemUnit === 'tray' ? (
+                              <>
+                                <div>{item.boxes} Tr</div>
+                                <div className="text-[9px] font-bold">({item.boxes * 20}kg)</div>
+                              </>
+                            ) : (
+                              item.boxes
+                            )}
+                          </td>
+                          <td className="py-1 text-right font-bold tabular-nums">
+                            {itemUnit === 'tray' ? `${item.sell_rate}/kg` : item.sell_rate}
+                          </td>
+                          <td className="py-1 text-right font-black tabular-nums">
+                            {item.line_total}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
 
@@ -351,10 +369,22 @@ export function PrintableBillModal({
 
                 {/* Subtotals */}
                 <div className="space-y-0.5 text-[11px] font-semibold text-black">
-                  <div className="flex justify-between font-bold">
-                    <span>Total Boxes:</span>
-                    <span className="font-black">{totalBoxes} boxes</span>
-                  </div>
+                  {(totalBoxes > 0 || totalTrays === 0) && (
+                    <div className="flex justify-between font-bold">
+                      <span>Total Boxes:</span>
+                      <span className="font-black">
+                        {formatQtyWithKg(totalBoxes, 'box')}
+                      </span>
+                    </div>
+                  )}
+                  {totalTrays > 0 && (
+                    <div className="flex justify-between font-bold">
+                      <span>Total Trays:</span>
+                      <span className="font-black">
+                        {totalTrays} {totalTrays === 1 ? 'tray' : 'trays'} ({totalTrayKg} kg)
+                      </span>
+                    </div>
+                  )}
                   {bill.discount && bill.discount > 0 ? (
                     <>
                       <div className="flex justify-between font-bold">

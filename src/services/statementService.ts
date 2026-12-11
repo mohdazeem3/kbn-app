@@ -2,6 +2,11 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatDisplayDate } from './inventory';
 import { normalizeIndianMobile, buildWhatsAppChatUrl } from './whatsapp';
+import {
+  formatQtyWithKg,
+  formatSeparatedPackageTotals,
+  normalizeInventoryUnit,
+} from './unitHelpers';
 import type { BillBalance, CustomerAccountDetail } from '@/types/database';
 
 export type StatementPeriodType = 'all_time' | 'this_month' | 'last_month' | 'custom';
@@ -154,14 +159,14 @@ export function formatBillItemDetails(bill: BillBalance): string | null {
       varietyRaw && varietyRaw.toLowerCase() !== fruit.toLowerCase()
         ? ` (${varietyRaw})`
         : '';
-    const boxUnit = item.boxes === 1 ? 'Box' : 'Boxes';
-    const qty = `${item.boxes} ${boxUnit}`;
+    const itemUnit = normalizeInventoryUnit(item.unit);
+    const qty = formatQtyWithKg(item.boxes, itemUnit, { capitalize: true });
     const rateVal = Number(item.sell_rate);
     const totalVal = Number(item.line_total);
     const rateStr = `Rs. ${rateVal.toLocaleString('en-IN', {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
-    })}`;
+    })}${itemUnit === 'tray' ? '/kg' : ''}`;
     const totalStr = `Rs. ${totalVal.toLocaleString('en-IN', {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
@@ -398,9 +403,13 @@ export function buildCustomerStatementData(
   // 4. Bill Returns (Credits)
   for (const ret of detail.returns ?? []) {
     const isRefunded = ret.refund_amount > 0;
+    const pkgText = formatSeparatedPackageTotals(
+      { boxes: ret.total_boxes, trays: ret.total_trays ?? 0 },
+      { compact: true }
+    );
     const desc = isRefunded
-      ? `Goods returned for ${ret.bill_no} (${ret.total_boxes} bxs) • Cash refunded`
-      : `Goods returned for ${ret.bill_no} (${ret.total_boxes} bxs) • Credited to bill`;
+      ? `Goods returned for ${ret.bill_no} (${pkgText}) • Cash refunded`
+      : `Goods returned for ${ret.bill_no} (${pkgText}) • Credited to bill`;
 
     rawTimeline.push({
       id: `ret:${ret.id}`,

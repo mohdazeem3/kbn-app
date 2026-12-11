@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { formatBatchDisplayName } from './inventory';
-import type { PaymentStatus } from '@/types/database';
+import { calculateUnitLineTotal, normalizeInventoryUnit } from './unitHelpers';
+import type { InventoryUnit, PaymentStatus } from '@/types/database';
 
 export interface BatchTraceabilitySale {
   allocationId: string;
@@ -58,6 +59,8 @@ export interface BatchTraceabilitySummary {
   supplierActive: boolean;
   deliveryNote: string | null;
   deliveryStatus: 'active' | 'cancelled';
+  unit: InventoryUnit;
+  kgPerTray: number | null;
   boxesReceived: number;
   boxesRemaining: number;
   purchaseRate: number;
@@ -96,6 +99,8 @@ interface RawAvailableBatch {
   supplier_id: string;
   supplier_name: string;
   supplier_active: boolean;
+  unit?: string | null;
+  kg_per_tray?: number | null;
   boxes_received: number;
   boxes_remaining: number;
   purchase_rate: number;
@@ -186,7 +191,7 @@ export async function getBatchSalesTraceability(
     supabase
       .from('available_stock_batches')
       .select(
-        'batch_id, delivery_id, delivery_no, received_date, line_no, fruit_id, fruit_name, variety_id, variety_name, supplier_id, supplier_name, supplier_active, boxes_received, boxes_remaining, purchase_rate, purchase_amount, delivery_note'
+        'batch_id, delivery_id, delivery_no, received_date, line_no, fruit_id, fruit_name, variety_id, variety_name, supplier_id, supplier_name, supplier_active, unit, kg_per_tray, boxes_received, boxes_remaining, purchase_rate, purchase_amount, delivery_note'
       )
       .eq('batch_id', batchId)
       .maybeSingle(),
@@ -237,6 +242,9 @@ export async function getBatchSalesTraceability(
   }
 
   const rawBatch = batchRes.data as RawAvailableBatch;
+  const batchUnit = normalizeInventoryUnit(rawBatch.unit);
+  const unitNounPlural = batchUnit === 'tray' ? 'trays' : 'boxes';
+  const unitNounSingularOrPlural = batchUnit === 'tray' ? 'tray(s)' : 'box(es)';
   const rawAllocs = (allocRes.data || []) as RawAllocation[];
   const rawReturns = (returnsRes.data || []) as unknown as RawReturnItem[];
 
@@ -367,8 +375,8 @@ export async function getBatchSalesTraceability(
     const boxesReturned = returnsByItem.get(alloc.bill_item_id) || 0;
     const netBoxesSold = Math.max(0, boxesAllocated - boxesReturned);
 
-    const grossLineAmount = Math.round(boxesAllocated * sellRate * 100) / 100;
-    const netLineAmount = Math.round(netBoxesSold * sellRate * 100) / 100;
+    const grossLineAmount = calculateUnitLineTotal(boxesAllocated, sellRate, batchUnit);
+    const netLineAmount = calculateUnitLineTotal(netBoxesSold, sellRate, batchUnit);
 
     const isCancelled = bill?.status === 'cancelled';
     const paymentStatus: PaymentStatus = isCancelled
@@ -460,9 +468,9 @@ export async function getBatchSalesTraceability(
       unallocatedBoxes = 0;
       isReconciled = true;
       if (totalBoxesReturned > 0) {
-        reconciliationMessage = `As of ${asOfDate}: ${boxesReceived} received − ${netBoxesSold} net sold (${grossBoxesSold} gross − ${totalBoxesReturned} returned) = ${boxesRemaining} boxes remaining in godown.`;
+        reconciliationMessage = `As of ${asOfDate}: ${boxesReceived} received − ${netBoxesSold} net sold (${grossBoxesSold} gross − ${totalBoxesReturned} returned) = ${boxesRemaining} ${unitNounPlural} remaining in godown.`;
       } else {
-        reconciliationMessage = `As of ${asOfDate}: ${boxesReceived} received − ${netBoxesSold} sold = ${boxesRemaining} boxes remaining in godown.`;
+        reconciliationMessage = `As of ${asOfDate}: ${boxesReceived} received − ${netBoxesSold} sold = ${boxesRemaining} ${unitNounPlural} remaining in godown.`;
       }
     }
   } else {
@@ -475,18 +483,18 @@ export async function getBatchSalesTraceability(
 
     if (isReconciled) {
       if (totalBoxesReturned > 0) {
-        reconciliationMessage = `All ${boxesReceived} boxes fully accounted for (${grossBoxesSold} sold − ${totalBoxesReturned} returned = ${netBoxesSold} net sold + ${boxesRemaining} remaining in godown).`;
+        reconciliationMessage = `All ${boxesReceived} ${unitNounPlural} fully accounted for (${grossBoxesSold} sold − ${totalBoxesReturned} returned = ${netBoxesSold} net sold + ${boxesRemaining} remaining in godown).`;
       } else {
-        reconciliationMessage = `All ${boxesReceived} boxes fully accounted for (${netBoxesSold} sold + ${boxesRemaining} remaining in godown).`;
+        reconciliationMessage = `All ${boxesReceived} ${unitNounPlural} fully accounted for (${netBoxesSold} sold + ${boxesRemaining} remaining in godown).`;
       }
     } else if (unallocatedBoxes > 0) {
-      reconciliationMessage = `Unallocated difference of ${unallocatedBoxes} box(es). These represent historical sales recorded before batch tracking or inventory adjustments.`;
+      reconciliationMessage = `Unallocated difference of ${unallocatedBoxes} ${unitNounSingularOrPlural}. These represent historical sales recorded before batch tracking or inventory adjustments.`;
     } else {
-      reconciliationMessage = `Recorded sales exceed expected stock deduction by ${Math.abs(unallocatedBoxes)} box(es). Please verify batch allocations.`;
+      reconciliationMessage = `Recorded sales exceed expected stock deduction by ${Math.abs(unallocatedBoxes)} ${unitNounSingularOrPlural}. Please verify batch allocations.`;
     }
   }
 
-  const remainingStockValue = Math.round(boxesRemaining * purchaseRate * 100) / 100;
+  const remainingStockValue = calculateUnitLineTotal(boxesRemaining, purchaseRate, batchUnit);
 
   return {
     summary: {
@@ -504,6 +512,8 @@ export async function getBatchSalesTraceability(
       supplierActive: rawBatch.supplier_active,
       deliveryNote: rawBatch.delivery_note,
       deliveryStatus: 'active',
+      unit: batchUnit,
+      kgPerTray: batchUnit === 'tray' ? (rawBatch.kg_per_tray ?? 20) : null,
       boxesReceived,
       boxesRemaining,
       purchaseRate,

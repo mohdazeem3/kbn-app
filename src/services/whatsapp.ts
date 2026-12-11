@@ -1,4 +1,5 @@
 import { formatDisplayDate } from '@/services/inventory';
+import { getTrayWeightKg, normalizeInventoryUnit } from '@/services/unitHelpers';
 import type { BillBalance, BillDetail, BillItemDetail } from '@/types/database';
 
 /**
@@ -145,10 +146,15 @@ export function generateWhatsAppInvoiceMessage({
     const num = idx + 1;
     const fruit = item.fruit_name_snapshot || 'Fruit';
     const variety = item.variety_name_snapshot || 'Standard';
-    const boxes = item.boxes;
+    const itemUnit = normalizeInventoryUnit(item.unit);
+    const qty = item.boxes;
     const rate = formatIndianAmount(item.sell_rate);
     const lineTotal = formatIndianAmount(item.line_total);
-    return `${num}. ${fruit} (${variety}) - ${boxes} BOX @ Rs.${rate} = Rs.${lineTotal}`;
+    if (itemUnit === 'tray') {
+      const kg = getTrayWeightKg(qty, 'tray') ?? qty * 20;
+      return `${num}. ${fruit} (${variety}) - ${qty} TRAY (${kg} kg) @ Rs.${rate}/kg = Rs.${lineTotal}`;
+    }
+    return `${num}. ${fruit} (${variety}) - ${qty} BOX @ Rs.${rate} = Rs.${lineTotal}`;
   });
 
   const grossAmount = formatIndianAmount(bill.subtotal);

@@ -4,7 +4,8 @@ import { Modal } from '@/components/ui';
 import { formatDisplayDate, formatBatchDisplayName, getDeliveryDetail } from '@/services/inventory';
 import { ThermalPrintBar } from '@/components/common/ThermalPrintBar';
 import { useQzThermalPrinter } from '@/services/qzService';
-import type { DeliveryDetailWithBatches } from '@/types/database';
+import { formatQtyWithKg, normalizeInventoryUnit } from '@/services/unitHelpers';
+import type { DeliveryDetailWithBatches, InventoryUnit } from '@/types/database';
 
 export interface DeliveryPrintSnapshot {
   supplier_name: string;
@@ -15,11 +16,13 @@ export interface DeliveryPrintSnapshot {
   items: {
     fruit_name: string;
     variety_name: string;
+    unit?: InventoryUnit;
     boxes: number;
     purchase_rate: number;
     line_total: number;
   }[];
   total_boxes: number;
+  total_trays?: number;
   total_amount: number;
   amount_paid: number;
   outstanding_amount: number;
@@ -122,6 +125,8 @@ export function PrintableDeliveryModal({
   const receivedDate = detail?.delivery.received_date ?? snapshot?.received_date ?? '';
   const challanNote = detail?.delivery.note ?? snapshot?.challan_no ?? snapshot?.note ?? '';
   const totalBoxes = detail?.delivery.boxes_received ?? snapshot?.total_boxes ?? 0;
+  const totalTrays = detail?.delivery.trays_received ?? snapshot?.total_trays ?? 0;
+  const totalTrayKg = totalTrays * 20;
   const grandTotal = detail?.delivery.purchase_amount ?? snapshot?.total_amount ?? 0;
   const amountPaid = detail?.amount_paid ?? snapshot?.amount_paid ?? 0;
   const balanceDue =
@@ -134,6 +139,7 @@ export function PrintableDeliveryModal({
     ? detail.batches.map((b) => ({
       fruit_name: b.fruit_name,
       variety_name: b.variety_name,
+      unit: normalizeInventoryUnit(b.unit),
       boxes: b.boxes_received,
       rate: b.purchase_rate,
       total: b.purchase_amount,
@@ -141,10 +147,13 @@ export function PrintableDeliveryModal({
     : snapshot?.items.map((i) => ({
       fruit_name: i.fruit_name,
       variety_name: i.variety_name,
+      unit: normalizeInventoryUnit(i.unit),
       boxes: i.boxes,
       rate: i.purchase_rate,
       total: i.line_total,
     })) ?? [];
+
+  const hasAnyTrays = totalTrays > 0 || items.some((i) => i.unit === 'tray');
 
   return (
     <Modal
@@ -234,8 +243,8 @@ export function PrintableDeliveryModal({
                     <tr className="border-b border-stone-800 font-bold">
                       <th className="py-1 text-left w-6">#</th>
                       <th className="py-1 text-left">Item</th>
-                      <th className="py-1 text-center w-10">Bx</th>
-                      <th className="py-1 text-right w-12">Rate</th>
+                      <th className="py-1 text-center w-12">{hasAnyTrays ? 'Qty' : 'Bx'}</th>
+                      <th className="py-1 text-right w-14">Rate</th>
                       <th className="py-1 text-right w-14">Total</th>
                     </tr>
                   </thead>
@@ -253,9 +262,18 @@ export function PrintableDeliveryModal({
                             })}
                           </div>
                         </td>
-                        <td className="py-1 text-center font-black">{item.boxes}</td>
+                        <td className="py-1 text-center font-black">
+                          {item.unit === 'tray' ? (
+                            <>
+                              <div>{item.boxes} Tr</div>
+                              <div className="text-[9px] font-bold">({item.boxes * 20}kg)</div>
+                            </>
+                          ) : (
+                            item.boxes
+                          )}
+                        </td>
                         <td className="py-1 text-right font-bold tabular-nums">
-                          {item.rate}
+                          {item.unit === 'tray' ? `${item.rate}/kg` : item.rate}
                         </td>
                         <td className="py-1 text-right font-black tabular-nums">
                           {item.total}
@@ -269,10 +287,20 @@ export function PrintableDeliveryModal({
 
                 {/* Totals & Payments */}
                 <div className="space-y-0.5 text-[11px] font-semibold text-black">
-                  <div className="flex justify-between font-bold">
-                    <span>Total Received:</span>
-                    <span className="font-black">{totalBoxes} boxes</span>
-                  </div>
+                  {(totalBoxes > 0 || totalTrays === 0) && (
+                    <div className="flex justify-between font-bold">
+                      <span>{totalTrays > 0 ? 'Total Boxes:' : 'Total Received:'}</span>
+                      <span className="font-black">{formatQtyWithKg(totalBoxes, 'box')}</span>
+                    </div>
+                  )}
+                  {totalTrays > 0 && (
+                    <div className="flex justify-between font-bold">
+                      <span>Total Trays:</span>
+                      <span className="font-black">
+                        {totalTrays} {totalTrays === 1 ? 'tray' : 'trays'} ({totalTrayKg} kg)
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-xs font-black">
                     <span>Total Purchase:</span>
                     <span className="tabular-nums">

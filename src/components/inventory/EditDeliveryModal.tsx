@@ -29,6 +29,13 @@ import {
   getDeliveryDetail,
 } from '@/services/inventory';
 import {
+  calculateUnitLineTotal,
+  formatSeparatedPackageTotals,
+  getTrayWeightKg,
+  normalizeInventoryUnit,
+  resolveUnitChangePurchaseRate,
+} from '@/services/unitHelpers';
+import {
   listFruits,
   listFruitVarieties,
   listSuppliers,
@@ -37,6 +44,7 @@ import type {
   DeliveryBalance,
   Fruit,
   FruitVariety,
+  InventoryUnit,
   SupplierWithFruit,
 } from '@/types/database';
 
@@ -53,6 +61,7 @@ interface EditableBatchRow {
   line_no: number;
   fruit_id: string;
   variety_id: string;
+  unit: InventoryUnit;
   boxes: number;
   purchase_rate: number;
   boxes_sold: number;
@@ -108,6 +117,7 @@ export function EditDeliveryModal({
         line_no: b.line_no,
         fruit_id: b.fruit_id,
         variety_id: b.variety_id,
+        unit: normalizeInventoryUnit(b.unit),
         boxes: b.boxes_received,
         purchase_rate: b.purchase_rate,
         boxes_sold: b.boxes_sold,
@@ -161,7 +171,7 @@ export function EditDeliveryModal({
 
   const handleRowChange = (
     index: number,
-    field: 'fruit_id' | 'variety_id' | 'boxes' | 'purchase_rate',
+    field: 'fruit_id' | 'variety_id' | 'unit' | 'boxes' | 'purchase_rate',
     value: string | number
   ) => {
     setRows((prev) => {
@@ -179,6 +189,15 @@ export function EditDeliveryModal({
         target.variety_id = String(value);
         const match = varieties.find((v) => v.id === String(value));
         if (match) target.variety_name = match.name;
+      } else if (field === 'unit') {
+        const resolved = resolveUnitChangePurchaseRate(
+          target.unit,
+          String(value),
+          target.purchase_rate,
+          target.has_allocations
+        );
+        target.unit = resolved.unit;
+        target.purchase_rate = resolved.purchaseRate;
       } else if (field === 'boxes') {
         target.boxes = typeof value === 'number' ? value : parseInt(value, 10) || 0;
       } else if (field === 'purchase_rate') {
@@ -202,6 +221,7 @@ export function EditDeliveryModal({
       line_no: rows.length + 1,
       fruit_id: defaultFruit.id,
       variety_id: defaultVariety?.id ?? '',
+      unit: 'box',
       boxes: 1,
       purchase_rate: defaultVariety?.default_sell_rate ? Math.round(defaultVariety.default_sell_rate * 0.8) : 500,
       boxes_sold: 0,
@@ -223,8 +243,15 @@ export function EditDeliveryModal({
   };
 
   // Live Recalculations
-  const newTotalBoxes = useMemo(() => {
-    return rows.reduce((acc, r) => acc + (Number.isFinite(r.boxes) ? r.boxes : 0), 0);
+  const { newTotalBoxes, newTotalTrays } = useMemo(() => {
+    let boxSum = 0;
+    let traySum = 0;
+    for (const r of rows) {
+      const q = Number.isFinite(r.boxes) ? r.boxes : 0;
+      if (r.unit === 'tray') traySum += q;
+      else boxSum += q;
+    }
+    return { newTotalBoxes: boxSum, newTotalTrays: traySum };
   }, [rows]);
 
   const newTotalAmount = useMemo(() => {
@@ -232,7 +259,7 @@ export function EditDeliveryModal({
       rows.reduce((acc, r) => {
         const b = Number.isFinite(r.boxes) ? r.boxes : 0;
         const p = Number.isFinite(r.purchase_rate) ? r.purchase_rate : 0;
-        return acc + b * p;
+        return acc + calculateUnitLineTotal(b, p, r.unit);
       }, 0) * 100
     ) / 100;
   }, [rows]);
@@ -268,13 +295,14 @@ export function EditDeliveryModal({
         setError(`Please select a variety on row #${i + 1}.`);
         return;
       }
+      const unitLabel = r.unit === 'tray' ? 'Trays' : 'Boxes';
       if (!Number.isInteger(r.boxes) || r.boxes <= 0) {
-        setError(`Boxes on row #${i + 1} must be a whole number greater than zero.`);
+        setError(`${unitLabel} on row #${i + 1} must be a whole number greater than zero.`);
         return;
       }
       if (r.batch_id && r.boxes < r.boxes_sold) {
         setError(
-          `Cannot reduce boxes on row #${i + 1} (${r.variety_name}) below active sold boxes (${r.boxes_sold}).`
+          `Cannot reduce ${unitLabel.toLowerCase()} on row #${i + 1} (${r.variety_name}) below active sold ${unitLabel.toLowerCase()} (${r.boxes_sold}).`
         );
         return;
       }
@@ -300,6 +328,7 @@ export function EditDeliveryModal({
           batch_id: r.batch_id,
           fruit_id: r.fruit_id,
           variety_id: r.variety_id,
+          unit: r.unit,
           boxes: r.boxes,
           purchase_rate: r.purchase_rate,
         })),
@@ -378,7 +407,8 @@ export function EditDeliveryModal({
             <div className="space-y-3">
               {rows.map((row, idx) => {
                 const varietiesForFruit = varietiesByFruit.get(row.fruit_id) ?? [];
-                const lineTotal = Math.round(row.boxes * row.purchase_rate * 100) / 100;
+                const lineTotal = calculateUnitLineTotal(row.boxes, row.purchase_rate, row.unit);
+                const trayKg = getTrayWeightKg(row.boxes, row.unit);
                 const minBoxes = row.batch_id ? Math.max(1, row.boxes_sold) : 1;
                 const isUnderSold = row.batch_id && row.boxes < row.boxes_sold;
 
@@ -489,10 +519,32 @@ export function EditDeliveryModal({
                         )}
                       </div>
 
-                      {/* Boxes */}
+                      {/* Unit selector */}
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-bold text-leaf-800 mb-1">
-                          Boxes
+                          Unit
+                        </label>
+                        {row.has_allocations ? (
+                          <div className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700 flex items-center justify-between">
+                            <span>{row.unit === 'tray' ? 'Tray' : 'Box'}</span>
+                            <Lock className="h-3.5 w-3.5 text-stone-400" />
+                          </div>
+                        ) : (
+                          <SelectInput
+                            value={row.unit}
+                            onChange={(e) => handleRowChange(idx, 'unit', e.target.value)}
+                            className="py-2 text-sm"
+                          >
+                            <option value="box">Box</option>
+                            <option value="tray">Tray (20 kg)</option>
+                          </SelectInput>
+                        )}
+                      </div>
+
+                      {/* Quantity (Boxes or Trays) */}
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold text-leaf-800 mb-1">
+                          {row.unit === 'tray' ? 'Trays' : 'Boxes'}
                         </label>
                         <TextInput
                           type="number"
@@ -502,35 +554,39 @@ export function EditDeliveryModal({
                           onChange={(e) => handleRowChange(idx, 'boxes', e.target.value)}
                           className={`py-2 text-sm text-right ${isUnderSold ? 'border-red-500 bg-red-50' : ''}`}
                         />
+                        {row.unit === 'tray' && trayKg !== null && (
+                          <span className="block text-[11px] font-bold text-leaf-700 text-right mt-0.5">
+                            = {trayKg} kg
+                          </span>
+                        )}
                       </div>
 
                       {/* Purchase Rate */}
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-bold text-leaf-800 mb-1">
-                          Rate (₹/box)
+                          {row.unit === 'tray' ? 'Rate (₹/kg)' : 'Rate (₹/box)'}
                         </label>
                         <MoneyInput
-                          value={row.purchase_rate}
+                          value={row.purchase_rate > 0 ? row.purchase_rate : ''}
+                          placeholder={row.unit === 'tray' ? 'Rate / kg' : 'Rate / box'}
                           onChange={(e) => handleRowChange(idx, 'purchase_rate', e.target.value)}
                           className="py-2 text-sm"
                         />
                       </div>
 
                       {/* Line Total */}
-                      <div className="sm:col-span-2 text-right">
-                        <span className="block text-xs font-bold text-leaf-600 mb-1">
-                          Line Total
-                        </span>
-                        <p className="tabular-nums text-base font-extrabold text-leaf-950 py-2">
+                      <div className="sm:col-span-12 text-right pt-1 border-t border-leaf-100/70 flex items-center justify-end gap-2">
+                        <span className="text-xs font-bold text-leaf-600">Line Total:</span>
+                        <span className="tabular-nums text-base font-extrabold text-leaf-950">
                           ₹{lineTotal.toLocaleString('en-IN')}
-                        </p>
+                        </span>
                       </div>
                     </div>
 
                     {isUnderSold && (
                       <p className="mt-2 text-xs font-bold text-red-600 flex items-center gap-1">
                         <AlertCircle className="h-3.5 w-3.5" aria-hidden />
-                        Cannot reduce below active sold quantity ({row.boxes_sold} boxes).
+                        Cannot reduce below active sold quantity ({row.boxes_sold} {row.unit === 'tray' ? 'trays' : 'boxes'}).
                       </p>
                     )}
                   </Card>
@@ -569,12 +625,15 @@ export function EditDeliveryModal({
             </h4>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div>
-                <p className="text-xs font-semibold text-leaf-600">Total Boxes</p>
-                <p className="tabular-nums text-xl sm:text-2xl font-extrabold text-leaf-950 mt-1">
-                  {newTotalBoxes.toLocaleString('en-IN')}
+                <p className="text-xs font-semibold text-leaf-600">Total Stock</p>
+                <p className="tabular-nums text-base sm:text-lg font-extrabold text-leaf-950 mt-1">
+                  {formatSeparatedPackageTotals({ boxes: newTotalBoxes, trays: newTotalTrays })}
                 </p>
                 <p className="text-xs text-leaf-500 mt-0.5">
-                  was {delivery.boxes_received.toLocaleString('en-IN')} boxes
+                  was {formatSeparatedPackageTotals({
+                    boxes: delivery.boxes_received,
+                    trays: delivery.trays_received ?? 0,
+                  })}
                 </p>
               </div>
 

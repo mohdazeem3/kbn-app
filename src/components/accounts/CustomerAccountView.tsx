@@ -38,6 +38,7 @@ import {
 } from '@/services/accounts';
 import { useCacheInvalidation } from '@/services/cache';
 import { formatDisplayDate } from '@/services/inventory';
+import { formatSeparatedPackageTotals } from '@/services/unitHelpers';
 import type {
   CustomerAccountDetail,
   PaymentMode,
@@ -305,7 +306,10 @@ export function CustomerAccountView({
         createdAt: ret.created_at,
         kind: 'return',
         title: `Return • ${ret.return_no}`,
-        subtitle: `Returned goods for ${ret.bill_no} (${ret.total_boxes} bxs)${
+        subtitle: `Returned goods for ${ret.bill_no} (${formatSeparatedPackageTotals(
+          { boxes: ret.total_boxes, trays: ret.total_trays ?? 0 },
+          { compact: true }
+        )})${
           ret.refund_amount > 0
             ? ` • Refund ₹${ret.refund_amount.toLocaleString('en-IN')} via ${ret.refund_mode?.toUpperCase()}`
             : ' • Credited against bill balance'

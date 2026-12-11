@@ -2,6 +2,11 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { KBN_LOGO_DATA_URL } from '@/assets/kbnLogoBase64';
 import { formatDisplayDate } from '@/services/inventory';
+import {
+  formatQtyWithKg,
+  normalizeInventoryUnit,
+  summarizePackageCounts,
+} from '@/services/unitHelpers';
 import type { BillDetail } from '@/types/database';
 import type { CustomerBalanceSummary } from '@/components/sales/PrintableBillModal';
 
@@ -22,7 +27,12 @@ export function generateBillReceiptPdf(
   const balanceSummary = options?.balanceSummary;
   const paymentBreakdown = options?.paymentBreakdown ?? { cash: 0, upi: 0 };
 
-  const totalBoxes = items.reduce((sum, it) => sum + it.boxes, 0);
+  const { boxes: totalBoxes, trays: totalTrays, trayKg: totalTrayKg } = summarizePackageCounts(
+    items,
+    (it) => it.boxes,
+    (it) => it.unit
+  );
+  const hasAnyTrays = totalTrays > 0;
 
   const finalBillAmt = bill.final_total ?? (bill.subtotal - (bill.discount ?? 0));
   const openingBal = balanceSummary?.openingBalance ?? 0;
@@ -33,8 +43,8 @@ export function generateBillReceiptPdf(
     (bill.is_cash_customer ? 0 : openingBal + billAmt - paidAmt);
 
   // Dynamic receipt height based on content length
-  const baseHeight = 118;
-  const itemsHeight = Math.max(items.length * 8.5, 12);
+  const baseHeight = totalBoxes > 0 && totalTrays > 0 ? 123 : 118;
+  const itemsHeight = Math.max(items.length * 9.5, 12);
   const paymentHeight =
     (paymentBreakdown.cash > 0 ? 4.5 : 0) + (paymentBreakdown.upi > 0 ? 4.5 : 0);
   const noteHeight = bill.note ? 8 : 0;
@@ -122,19 +132,27 @@ export function generateBillReceiptPdf(
   doc.line(marginX, currentY, rightX, currentY);
 
   // 4. Items Table
-  const tableRows = items.map((item, idx) => [
-    String(idx + 1),
-    `${item.fruit_name_snapshot}\n${item.variety_name_snapshot}`,
-    String(item.boxes),
-    item.sell_rate.toLocaleString('en-IN'),
-    item.line_total.toLocaleString('en-IN'),
-  ]);
+  const tableRows = items.map((item, idx) => {
+    const unit = normalizeInventoryUnit(item.unit);
+    const qtyCell = unit === 'tray' ? `${item.boxes} Tr\n(${item.boxes * 20}kg)` : String(item.boxes);
+    const rateCell =
+      unit === 'tray'
+        ? `${item.sell_rate.toLocaleString('en-IN')}/kg`
+        : item.sell_rate.toLocaleString('en-IN');
+    return [
+      String(idx + 1),
+      `${item.fruit_name_snapshot}\n${item.variety_name_snapshot}`,
+      qtyCell,
+      rateCell,
+      item.line_total.toLocaleString('en-IN'),
+    ];
+  });
 
   autoTable(doc, {
     startY: currentY + 1.5,
     margin: { left: marginX, right: marginX },
     tableWidth: printableWidth,
-    head: [['#', 'Item', 'Bx', 'Rate', 'Total']],
+    head: [['#', 'Item', hasAnyTrays ? 'Qty' : 'Bx', 'Rate', 'Total']],
     body: tableRows,
     theme: 'plain',
     styles: {
@@ -151,8 +169,8 @@ export function generateBillReceiptPdf(
     },
     columnStyles: {
       0: { cellWidth: 5 },
-      1: { cellWidth: 28 },
-      2: { cellWidth: 8, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 25 },
+      2: { cellWidth: 11, halign: 'center', fontStyle: 'bold' },
       3: { cellWidth: 13, halign: 'right' },
       4: { cellWidth: 16, halign: 'right', fontStyle: 'bold' },
     },
@@ -165,11 +183,22 @@ export function generateBillReceiptPdf(
   doc.line(marginX, currentY, rightX, currentY);
 
   // 5. Subtotals & Payment Details
-  currentY += 4;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.text('Total Boxes:', marginX, currentY);
-  doc.text(`${totalBoxes} boxes`, rightX, currentY, { align: 'right' });
+  if (totalBoxes > 0 || totalTrays === 0) {
+    currentY += 4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.text('Total Boxes:', marginX, currentY);
+    doc.text(formatQtyWithKg(totalBoxes, 'box'), rightX, currentY, { align: 'right' });
+  }
+  if (totalTrays > 0) {
+    currentY += 4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.text('Total Trays:', marginX, currentY);
+    doc.text(`${totalTrays} ${totalTrays === 1 ? 'tray' : 'trays'} (${totalTrayKg} kg)`, rightX, currentY, {
+      align: 'right',
+    });
+  }
 
   if (bill.discount && bill.discount > 0) {
     currentY += 4;

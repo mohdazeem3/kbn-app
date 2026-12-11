@@ -6,6 +6,7 @@ import {
   invalidateOnSupplierPayment,
   invalidateOnStockDelivery,
 } from './cache';
+import { normalizeInventoryUnit } from './unitHelpers';
 import type {
   AddCustomerPaymentInput,
   AddSupplierPaymentInput,
@@ -100,6 +101,7 @@ function normalizeSupplierBalance(row: SupplierBalance): SupplierBalance {
     opening_balance_outstanding: Number(row.opening_balance_outstanding),
     active_deliveries_count: Number(row.active_deliveries_count),
     total_boxes_received: Number(row.total_boxes_received),
+    total_trays_received: Number(row.total_trays_received ?? 0),
     deliveries_total: Number(row.deliveries_total),
     deliveries_paid: Number(row.deliveries_paid),
     deliveries_outstanding: Number(row.deliveries_outstanding),
@@ -217,6 +219,7 @@ interface RawCustomerReturnRow {
   customer_name_snapshot: string;
   return_date: string;
   total_boxes: number;
+  total_trays?: number | null;
   total_amount: number;
   refund_amount: number;
   refund_mode: PaymentMode | null;
@@ -305,7 +308,7 @@ export async function getCustomerAccountDetail(
           supabase
             .from('bill_returns')
             .select(
-              'id, bill_id, return_no, customer_id, customer_name_snapshot, return_date, total_boxes, total_amount, refund_amount, refund_mode, refund_id, reason, created_at, bills(bill_no)'
+              'id, bill_id, return_no, customer_id, customer_name_snapshot, return_date, total_boxes, total_trays, total_amount, refund_amount, refund_mode, refund_id, reason, created_at, bills(bill_no)'
             )
             .eq('customer_id', customerId)
             .order('return_date', { ascending: false })
@@ -356,7 +359,7 @@ export async function getCustomerAccountDetail(
           const { data: itemData, error: itemError } = await supabase
             .from('bill_items')
             .select(
-              'id, bill_id, line_no, fruit_name_snapshot, variety_name_snapshot, boxes, sell_rate, line_total, bills!inner(customer_id)'
+              'id, bill_id, line_no, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, bills!inner(customer_id)'
             )
             .eq('bills.customer_id', customerId)
             .order('line_no', { ascending: true });
@@ -368,19 +371,26 @@ export async function getCustomerAccountDetail(
               line_no: number;
               fruit_name_snapshot: string;
               variety_name_snapshot: string;
+              unit?: string | null;
+              kg_per_tray?: number | null;
               boxes: number;
               sell_rate: number;
               line_total: number;
-            }>).map((i) => ({
-              id: i.id,
-              bill_id: i.bill_id,
-              line_no: Number(i.line_no),
-              fruit_name_snapshot: i.fruit_name_snapshot,
-              variety_name_snapshot: i.variety_name_snapshot,
-              boxes: Number(i.boxes),
-              sell_rate: Number(i.sell_rate),
-              line_total: Number(i.line_total),
-            }));
+            }>).map((i) => {
+              const unit = normalizeInventoryUnit(i.unit);
+              return {
+                id: i.id,
+                bill_id: i.bill_id,
+                line_no: Number(i.line_no),
+                fruit_name_snapshot: i.fruit_name_snapshot,
+                variety_name_snapshot: i.variety_name_snapshot,
+                unit,
+                kg_per_tray: unit === 'tray' ? (i.kg_per_tray ?? 20) : null,
+                boxes: Number(i.boxes),
+                sell_rate: Number(i.sell_rate),
+                line_total: Number(i.line_total),
+              };
+            });
           }
         } catch {
           // fallback below
@@ -393,23 +403,29 @@ export async function getCustomerAccountDetail(
             const { data: chunkData } = await supabase
               .from('bill_items')
               .select(
-                'id, bill_id, line_no, fruit_name_snapshot, variety_name_snapshot, boxes, sell_rate, line_total'
+                'id, bill_id, line_no, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total'
               )
               .in('bill_id', chunk)
               .order('line_no', { ascending: true });
 
             if (chunkData) {
               billItems.push(
-                ...chunkData.map((i) => ({
-                  id: i.id,
-                  bill_id: i.bill_id,
-                  line_no: Number(i.line_no),
-                  fruit_name_snapshot: i.fruit_name_snapshot,
-                  variety_name_snapshot: i.variety_name_snapshot,
-                  boxes: Number(i.boxes),
-                  sell_rate: Number(i.sell_rate),
-                  line_total: Number(i.line_total),
-                }))
+                ...chunkData.map((i) => {
+                  const unit = normalizeInventoryUnit((i as { unit?: string | null }).unit);
+                  const rawKg = (i as { kg_per_tray?: number | null }).kg_per_tray;
+                  return {
+                    id: i.id,
+                    bill_id: i.bill_id,
+                    line_no: Number(i.line_no),
+                    fruit_name_snapshot: i.fruit_name_snapshot,
+                    variety_name_snapshot: i.variety_name_snapshot,
+                    unit,
+                    kg_per_tray: unit === 'tray' ? (rawKg ?? 20) : null,
+                    boxes: Number(i.boxes),
+                    sell_rate: Number(i.sell_rate),
+                    line_total: Number(i.line_total),
+                  };
+                })
               );
             }
           }
@@ -503,6 +519,7 @@ export async function getCustomerAccountDetail(
             return_no: r.return_no,
             return_date: r.return_date,
             total_boxes: Number(r.total_boxes),
+            total_trays: Number(r.total_trays ?? 0),
             total_amount: Number(r.total_amount),
             refund_amount: Number(r.refund_amount),
             refund_mode: r.refund_mode,
@@ -1014,7 +1031,7 @@ export async function listSupplierBalances(options?: { forceRefresh?: boolean })
       const { data, error } = await supabase
         .from('supplier_balances')
         .select(
-          'supplier_id, name, phone, fruit_id, fruit_name, active, opening_balance_id, opening_balance, opening_balance_paid, opening_balance_outstanding, active_deliveries_count, total_boxes_received, deliveries_total, deliveries_paid, deliveries_outstanding, outstanding_balance, fruit_ids, fruit_count'
+          'supplier_id, name, phone, fruit_id, fruit_name, active, opening_balance_id, opening_balance, opening_balance_paid, opening_balance_outstanding, active_deliveries_count, total_boxes_received, total_trays_received, deliveries_total, deliveries_paid, deliveries_outstanding, outstanding_balance, fruit_ids, fruit_count'
         )
         .order('active', { ascending: false })
         .order('outstanding_balance', { ascending: false })
@@ -1086,7 +1103,7 @@ export async function getSupplierAccountDetail(
         supabase
           .from('supplier_balances')
           .select(
-            'supplier_id, name, phone, fruit_id, fruit_name, active, opening_balance_id, opening_balance, opening_balance_paid, opening_balance_outstanding, active_deliveries_count, total_boxes_received, deliveries_total, deliveries_paid, deliveries_outstanding, outstanding_balance, fruit_ids, fruit_count'
+            'supplier_id, name, phone, fruit_id, fruit_name, active, opening_balance_id, opening_balance, opening_balance_paid, opening_balance_outstanding, active_deliveries_count, total_boxes_received, total_trays_received, deliveries_total, deliveries_paid, deliveries_outstanding, outstanding_balance, fruit_ids, fruit_count'
           )
           .eq('supplier_id', supplierId)
           .single(),
@@ -1098,7 +1115,7 @@ export async function getSupplierAccountDetail(
         supabase
           .from('delivery_balances')
           .select(
-            'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at, fruit_ids, fruit_count'
+            'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, trays_received, trays_remaining, received_tray_kg, remaining_tray_kg, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at, fruit_ids, fruit_count'
           )
           .eq('supplier_id', supplierId)
           .order('received_date', { ascending: false })
@@ -1133,6 +1150,10 @@ export async function getSupplierAccountDetail(
         ...d,
         boxes_received: Number(d.boxes_received),
         boxes_remaining: Number(d.boxes_remaining),
+        trays_received: Number(d.trays_received ?? 0),
+        trays_remaining: Number(d.trays_remaining ?? 0),
+        received_tray_kg: Number(d.received_tray_kg ?? Number(d.trays_received ?? 0) * 20),
+        remaining_tray_kg: Number(d.remaining_tray_kg ?? Number(d.trays_remaining ?? 0) * 20),
         boxes_purchase_amount: Number(d.purchase_amount),
         purchase_amount: Number(d.purchase_amount),
         amount_paid: Number(d.amount_paid),

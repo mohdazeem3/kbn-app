@@ -14,12 +14,18 @@ import {
 import { EditDeliveryModal } from '@/components/inventory/EditDeliveryModal';
 import { StockBatchSalesModal } from '@/components/inventory/StockBatchSalesModal';
 import { formatDisplayDate, formatBatchDisplayName, getLocalIsoDate, listStockBatches } from '@/services/inventory';
+import {
+  formatQtyWithKg,
+  formatRateWithUnit,
+  formatSeparatedPackageTotals,
+} from '@/services/unitHelpers';
 import { useCacheInvalidation } from '@/services/cache';
 import type { PaymentStatus, StockBatchView } from '@/types/database';
 import type { Page } from './pageTypes';
 
 type StockAvailabilityFilter = 'in_stock' | 'sold_out' | 'all';
 type PaymentStatusFilter = 'all' | 'paid' | 'partial' | 'unpaid';
+type UnitFilter = 'all' | 'box' | 'tray';
 
 function paymentTone(status: PaymentStatus): 'green' | 'orange' | 'red' | 'neutral' {
   if (status === 'paid') return 'green';
@@ -56,6 +62,7 @@ export function StockPage({
   const [availabilityFilter, setAvailabilityFilter] =
     useState<StockAvailabilityFilter>('in_stock');
   const [paymentFilter, setPaymentFilter] = useState<PaymentStatusFilter>('all');
+  const [unitFilter, setUnitFilter] = useState<UnitFilter>('all');
   const [editingDeliveryId, setEditingDeliveryId] = useState<string | null>(null);
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
 
@@ -101,6 +108,7 @@ export function StockPage({
       if (fruitFilter !== 'all' && b.fruit_id !== fruitFilter) return false;
       if (supplierFilter !== 'all' && b.supplier_id !== supplierFilter) return false;
       if (paymentFilter !== 'all' && b.delivery_payment_status !== paymentFilter) return false;
+      if (unitFilter !== 'all' && b.unit !== unitFilter) return false;
       if (!q) return true;
       const batchName = b.batch_display_name ?? formatBatchDisplayName(b);
       return (
@@ -112,30 +120,52 @@ export function StockPage({
         (b.delivery_note ?? '').toLowerCase().includes(q)
       );
     });
-  }, [batches, availabilityFilter, fruitFilter, supplierFilter, paymentFilter, query]);
+  }, [batches, availabilityFilter, fruitFilter, supplierFilter, paymentFilter, unitFilter, query]);
 
   const totals = useMemo(() => {
     let remainingBoxes = 0;
+    let remainingTrays = 0;
     let remainingValue = 0;
     let receivedBoxes = 0;
+    let receivedTrays = 0;
     let grossSoldBoxes = 0;
+    let grossSoldTrays = 0;
     let returnedBoxes = 0;
+    let returnedTrays = 0;
     let netSoldBoxes = 0;
+    let netSoldTrays = 0;
     for (const b of filteredBatches) {
-      remainingBoxes += b.boxes_remaining;
-      receivedBoxes += b.boxes_received;
       remainingValue += b.remaining_stock_value;
-      grossSoldBoxes += b.gross_boxes_sold ?? b.boxes_sold;
-      returnedBoxes += b.boxes_returned ?? 0;
-      netSoldBoxes += b.boxes_sold;
+      const grossSold = b.gross_boxes_sold ?? b.boxes_sold;
+      const returned = b.boxes_returned ?? 0;
+      if (b.unit === 'tray') {
+        remainingTrays += b.boxes_remaining;
+        receivedTrays += b.boxes_received;
+        grossSoldTrays += grossSold;
+        returnedTrays += returned;
+        netSoldTrays += b.boxes_sold;
+      } else {
+        remainingBoxes += b.boxes_remaining;
+        receivedBoxes += b.boxes_received;
+        grossSoldBoxes += grossSold;
+        returnedBoxes += returned;
+        netSoldBoxes += b.boxes_sold;
+      }
     }
     return {
       remainingBoxes,
+      remainingTrays,
       receivedBoxes,
+      receivedTrays,
       remainingValue: Math.round(remainingValue * 100) / 100,
       grossSoldBoxes,
+      grossSoldTrays,
       returnedBoxes,
+      returnedTrays,
       netSoldBoxes,
+      netSoldTrays,
+      hasTrays: remainingTrays > 0 || receivedTrays > 0,
+      hasBoxes: remainingBoxes > 0 || receivedBoxes > 0,
     };
   }, [filteredBatches]);
 
@@ -145,6 +175,7 @@ export function StockPage({
     setSupplierFilter('all');
     setAvailabilityFilter('all');
     setPaymentFilter('all');
+    setUnitFilter('all');
   };
 
   return (
@@ -238,7 +269,7 @@ export function StockPage({
         <>
           {/* 1. Search box & filters */}
           <Card className="p-5 sm:p-6">
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-7">
               <label className="block sm:col-span-2 xl:col-span-2">
                 <span className="mb-1.5 block text-xs sm:text-sm font-bold text-leaf-800">
                   Search
@@ -330,6 +361,22 @@ export function StockPage({
                   <option value="unpaid">Unpaid</option>
                 </SelectInput>
               </label>
+
+              <label className="block sm:col-span-1 xl:col-span-1">
+                <span className="mb-1.5 block text-xs sm:text-sm font-bold text-leaf-800">
+                  Unit
+                </span>
+                <SelectInput
+                  value={unitFilter}
+                  onChange={(e) => setUnitFilter(e.target.value as UnitFilter)}
+                  aria-label="Filter by unit"
+                  className="py-3.5 text-base"
+                >
+                  <option value="all">All units</option>
+                  <option value="box">Boxes</option>
+                  <option value="tray">Trays (20 kg)</option>
+                </SelectInput>
+              </label>
             </div>
           </Card>
 
@@ -337,13 +384,39 @@ export function StockPage({
           {!isHistorical ? (
             <div className="grid gap-5 sm:grid-cols-3">
               <Card className="p-6 sm:p-7">
-                <p className="text-base font-bold text-leaf-700">Boxes Remaining</p>
-                <p className="tabular-nums mt-2 text-4xl sm:text-5xl font-extrabold text-leaf-950 tracking-tight">
-                  {totals.remainingBoxes.toLocaleString('en-IN')}
+                <p className="text-base font-bold text-leaf-700">
+                  {totals.hasTrays ? 'Stock Remaining' : 'Boxes Remaining'}
                 </p>
-                <p className="mt-2 text-sm font-semibold text-leaf-600">
-                  Out of {totals.receivedBoxes.toLocaleString('en-IN')} received in view
-                </p>
+                {!totals.hasTrays ? (
+                  <>
+                    <p className="tabular-nums mt-2 text-4xl sm:text-5xl font-extrabold text-leaf-950 tracking-tight">
+                      {totals.remainingBoxes.toLocaleString('en-IN')}
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-leaf-600">
+                      Out of {totals.receivedBoxes.toLocaleString('en-IN')} received in view
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-2 space-y-1">
+                      {totals.hasBoxes && (
+                        <p className="tabular-nums text-2xl sm:text-3xl font-extrabold text-leaf-950 tracking-tight">
+                          {totals.remainingBoxes.toLocaleString('en-IN')} boxes
+                        </p>
+                      )}
+                      <p className="tabular-nums text-2xl sm:text-3xl font-extrabold text-leaf-950 tracking-tight">
+                        {formatQtyWithKg(totals.remainingTrays, 'tray')}
+                      </p>
+                    </div>
+                    <p className="mt-2 text-xs sm:text-sm font-semibold text-leaf-600">
+                      Received:{' '}
+                      {formatSeparatedPackageTotals(
+                        { boxes: totals.receivedBoxes, trays: totals.receivedTrays },
+                        { includeZeroBoxes: totals.hasBoxes }
+                      )}
+                    </p>
+                  </>
+                )}
               </Card>
               <Card className="p-6 sm:p-7">
                 <p className="text-base font-bold text-leaf-700">Remaining Stock Value</p>
@@ -351,7 +424,7 @@ export function StockPage({
                   ₹{totals.remainingValue.toLocaleString('en-IN')}
                 </p>
                 <p className="mt-2 text-sm font-semibold text-leaf-600">
-                  At purchase rate per box
+                  {totals.hasTrays ? 'At purchase rates (box / kg)' : 'At purchase rate per box'}
                 </p>
               </Card>
               <Card className="p-6 sm:p-7">
@@ -368,11 +441,20 @@ export function StockPage({
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
               <Card className="p-5 sm:p-6 border-amber-200 bg-amber-50/30">
                 <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-800">
-                  Boxes Remaining
+                  {totals.hasTrays ? 'Stock Remaining' : 'Boxes Remaining'}
                 </p>
-                <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
-                  {totals.remainingBoxes.toLocaleString('en-IN')}
-                </p>
+                {!totals.hasTrays ? (
+                  <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
+                    {totals.remainingBoxes.toLocaleString('en-IN')}
+                  </p>
+                ) : (
+                  <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
+                    {formatSeparatedPackageTotals(
+                      { boxes: totals.remainingBoxes, trays: totals.remainingTrays },
+                      { includeZeroBoxes: totals.hasBoxes }
+                    )}
+                  </p>
+                )}
                 <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
                   As of {formatDisplayDate(asOfDate)}
                 </p>
@@ -392,11 +474,20 @@ export function StockPage({
 
               <Card className="p-5 sm:p-6 border-amber-200 bg-amber-50/30">
                 <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-800">
-                  Total Boxes Received
+                  {totals.hasTrays ? 'Total Received' : 'Total Boxes Received'}
                 </p>
-                <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
-                  {totals.receivedBoxes.toLocaleString('en-IN')}
-                </p>
+                {!totals.hasTrays ? (
+                  <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
+                    {totals.receivedBoxes.toLocaleString('en-IN')}
+                  </p>
+                ) : (
+                  <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
+                    {formatSeparatedPackageTotals(
+                      { boxes: totals.receivedBoxes, trays: totals.receivedTrays },
+                      { includeZeroBoxes: totals.hasBoxes }
+                    )}
+                  </p>
+                )}
                 <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
                   Up to {formatDisplayDate(asOfDate)}
                 </p>
@@ -404,23 +495,52 @@ export function StockPage({
 
               <Card className="p-5 sm:p-6 border-amber-200 bg-amber-50/30">
                 <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-800">
-                  Total Boxes Sold
+                  {totals.hasTrays ? 'Total Sold' : 'Total Boxes Sold'}
                 </p>
-                <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
-                  {totals.netSoldBoxes.toLocaleString('en-IN')}
-                </p>
-                <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
-                  Gross: {totals.grossSoldBoxes.toLocaleString('en-IN')} boxes
-                </p>
+                {!totals.hasTrays ? (
+                  <>
+                    <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
+                      {totals.netSoldBoxes.toLocaleString('en-IN')}
+                    </p>
+                    <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
+                      Gross: {totals.grossSoldBoxes.toLocaleString('en-IN')} boxes
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
+                      {formatSeparatedPackageTotals(
+                        { boxes: totals.netSoldBoxes, trays: totals.netSoldTrays },
+                        { includeZeroBoxes: totals.hasBoxes }
+                      )}
+                    </p>
+                    <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
+                      Gross:{' '}
+                      {formatSeparatedPackageTotals(
+                        { boxes: totals.grossSoldBoxes, trays: totals.grossSoldTrays },
+                        { includeZeroBoxes: totals.hasBoxes }
+                      )}
+                    </p>
+                  </>
+                )}
               </Card>
 
               <Card className="p-5 sm:p-6 border-amber-200 bg-amber-50/30">
                 <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-800">
-                  Total Boxes Returned
+                  {totals.hasTrays ? 'Total Returned' : 'Total Boxes Returned'}
                 </p>
-                <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
-                  {totals.returnedBoxes.toLocaleString('en-IN')}
-                </p>
+                {!totals.hasTrays ? (
+                  <p className="tabular-nums mt-2 text-3xl sm:text-4xl font-extrabold text-leaf-950 tracking-tight">
+                    {totals.returnedBoxes.toLocaleString('en-IN')}
+                  </p>
+                ) : (
+                  <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
+                    {formatSeparatedPackageTotals(
+                      { boxes: totals.returnedBoxes, trays: totals.returnedTrays },
+                      { includeZeroBoxes: totals.hasBoxes }
+                    )}
+                  </p>
+                )}
                 <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
                   Restored to godown
                 </p>
@@ -475,6 +595,9 @@ export function StockPage({
                           <h3 className="font-display text-lg sm:text-xl font-bold text-leaf-950 tracking-tight">
                             {batch.batch_display_name ?? formatBatchDisplayName(batch)}
                           </h3>
+                          {batch.unit === 'tray' && (
+                            <Badge tone="orange">Tray (20 kg)</Badge>
+                          )}
                           {batch.boxes_remaining <= 0 ? (
                             <Badge tone="neutral">
                               Sold out{isHistorical ? ' on date' : ''}
@@ -553,7 +676,7 @@ export function StockPage({
                             Received
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            {batch.boxes_received} boxes
+                            {formatQtyWithKg(batch.boxes_received, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -561,7 +684,7 @@ export function StockPage({
                             Sold (Gross)
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            {batch.gross_boxes_sold ?? batch.boxes_sold} boxes
+                            {formatQtyWithKg(batch.gross_boxes_sold ?? batch.boxes_sold, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -569,7 +692,7 @@ export function StockPage({
                             Returned
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            {batch.boxes_returned ?? 0} boxes
+                            {formatQtyWithKg(batch.boxes_returned ?? 0, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -581,7 +704,7 @@ export function StockPage({
                               batch.boxes_remaining > 0 ? 'text-leaf-800' : 'text-stone-500'
                             }`}
                           >
-                            {batch.boxes_remaining} boxes
+                            {formatQtyWithKg(batch.boxes_remaining, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -589,7 +712,7 @@ export function StockPage({
                             Purchase Rate
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            ₹{batch.purchase_rate.toLocaleString('en-IN')}/box
+                            {formatRateWithUnit(batch.purchase_rate, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -608,7 +731,7 @@ export function StockPage({
                             Received
                           </p>
                           <p className="tabular-nums mt-1 text-xl sm:text-2xl font-extrabold text-leaf-950">
-                            {batch.boxes_received} boxes
+                            {formatQtyWithKg(batch.boxes_received, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -620,7 +743,7 @@ export function StockPage({
                               batch.boxes_remaining > 0 ? 'text-leaf-800' : 'text-stone-500'
                             }`}
                           >
-                            {batch.boxes_remaining} boxes
+                            {formatQtyWithKg(batch.boxes_remaining, batch.unit)}
                           </p>
                         </div>
                         <div>
@@ -628,7 +751,7 @@ export function StockPage({
                             Purchase Rate
                           </p>
                           <p className="tabular-nums mt-1 text-xl sm:text-2xl font-extrabold text-leaf-950">
-                            ₹{batch.purchase_rate.toLocaleString('en-IN')}/box
+                            {formatRateWithUnit(batch.purchase_rate, batch.unit)}
                           </p>
                         </div>
                         <div>

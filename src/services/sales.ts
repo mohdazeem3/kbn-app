@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { appCache, TTL, invalidateOnSale } from './cache';
+import { calculateUnitLineTotal, normalizeInventoryUnit } from './unitHelpers';
 import type {
   BillBalance,
   BillBatchAllocationDetail,
@@ -65,6 +66,9 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
   let computedSubtotal = 0;
   const payloadItems = input.items.map((item, idx) => {
     const lineNum = idx + 1;
+    const unit = normalizeInventoryUnit(item.unit);
+    const unitLabel = unit === 'tray' ? 'trays' : 'boxes';
+    const rateLabel = unit === 'tray' ? 'per kg' : 'per box';
     if (!item.fruit_id || !item.variety_id) {
       throw new Error(`Select a fruit and variety on item ${lineNum}.`);
     }
@@ -72,10 +76,10 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
       throw new Error(`Allocate at least one stock batch on item ${lineNum}.`);
     }
     if (!Number.isInteger(item.boxes) || item.boxes <= 0) {
-      throw new Error(`Total boxes on item ${lineNum} must be a whole number greater than zero.`);
+      throw new Error(`Total ${unitLabel} on item ${lineNum} must be a whole number greater than zero.`);
     }
     if (!Number.isFinite(item.sell_rate) || item.sell_rate <= 0) {
-      throw new Error(`Selling rate per box on item ${lineNum} must be greater than zero.`);
+      throw new Error(`Selling rate ${rateLabel} on item ${lineNum} must be greater than zero.`);
     }
 
     let allocSum = 0;
@@ -89,7 +93,7 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
       }
       seenBatches.add(alloc.batch_id);
       if (!Number.isInteger(alloc.boxes) || alloc.boxes <= 0) {
-        throw new Error(`Allocated boxes on item ${lineNum} must be whole numbers greater than zero.`);
+        throw new Error(`Allocated ${unitLabel} on item ${lineNum} must be whole numbers greater than zero.`);
       }
       allocSum += alloc.boxes;
       return {
@@ -99,15 +103,16 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
     });
 
     if (allocSum !== item.boxes) {
-      throw new Error(`Allocated batch boxes (${allocSum}) must equal item boxes (${item.boxes}) on item ${lineNum}.`);
+      throw new Error(`Allocated batch ${unitLabel} (${allocSum}) must equal item ${unitLabel} (${item.boxes}) on item ${lineNum}.`);
     }
 
     const rate = Math.round(item.sell_rate * 100) / 100;
-    computedSubtotal += Math.round(item.boxes * rate * 100) / 100;
+    computedSubtotal += calculateUnitLineTotal(item.boxes, rate, unit);
 
     return {
       fruit_id: item.fruit_id,
       variety_id: item.variety_id,
+      unit,
       boxes: item.boxes,
       sell_rate: rate,
       allocations: cleanAllocs,
@@ -552,6 +557,8 @@ interface RawBillItemRow {
   variety_id: string;
   fruit_name_snapshot: string;
   variety_name_snapshot: string;
+  unit?: string | null;
+  kg_per_tray?: number | null;
   boxes: number;
   sell_rate: number;
   line_total: number;
@@ -618,7 +625,7 @@ export async function getBillReturns(billId: string): Promise<BillReturn[]> {
     const { data, error } = await supabase
       .from('bill_returns')
       .select(
-        'id, bill_id, return_no, customer_id, customer_name_snapshot, return_date, total_boxes, total_amount, refund_amount, refund_mode, refund_id, reason, created_at, bill_return_items(id, return_id, bill_item_id, batch_id, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, boxes, sell_rate, line_total, created_at)'
+        'id, bill_id, return_no, customer_id, customer_name_snapshot, return_date, total_boxes, total_trays, total_amount, refund_amount, refund_mode, refund_id, reason, created_at, bill_return_items(id, return_id, bill_item_id, batch_id, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, created_at)'
       )
       .eq('bill_id', billId)
       .order('created_at', { ascending: false });
@@ -627,14 +634,20 @@ export async function getBillReturns(billId: string): Promise<BillReturn[]> {
     return (data as unknown as Array<BillReturn & { bill_return_items?: BillReturnItem[] }>).map((r) => ({
       ...r,
       total_boxes: Number(r.total_boxes),
+      total_trays: Number(r.total_trays ?? 0),
       total_amount: Number(r.total_amount),
       refund_amount: Number(r.refund_amount),
-      items: (r.bill_return_items ?? []).map((i) => ({
-        ...i,
-        boxes: Number(i.boxes),
-        sell_rate: Number(i.sell_rate),
-        line_total: Number(i.line_total),
-      })),
+      items: (r.bill_return_items ?? []).map((i) => {
+        const unit = normalizeInventoryUnit(i.unit);
+        return {
+          ...i,
+          unit,
+          kg_per_tray: unit === 'tray' ? (i.kg_per_tray ?? 20) : null,
+          boxes: Number(i.boxes),
+          sell_rate: Number(i.sell_rate),
+          line_total: Number(i.line_total),
+        };
+      }),
     }));
   } catch {
     return [];
@@ -673,7 +686,7 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
     supabase
       .from('bill_items')
       .select(
-        'id, bill_id, line_no, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, boxes, sell_rate, line_total, bill_item_batch_allocations(id, bill_item_id, batch_id, boxes, stock_batches(purchase_rate, stock_deliveries(delivery_no, received_date, suppliers(name))))'
+        'id, bill_id, line_no, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, bill_item_batch_allocations(id, bill_item_id, batch_id, boxes, stock_batches(purchase_rate, stock_deliveries(delivery_no, received_date, suppliers(name))))'
       )
       .eq('bill_id', billId)
       .order('line_no', { ascending: true }),
@@ -726,6 +739,7 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
       }
     );
 
+    const unit = normalizeInventoryUnit(row.unit);
     return {
       id: row.id,
       bill_id: row.bill_id,
@@ -734,6 +748,8 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
       variety_id: row.variety_id,
       fruit_name_snapshot: row.fruit_name_snapshot,
       variety_name_snapshot: row.variety_name_snapshot,
+      unit,
+      kg_per_tray: unit === 'tray' ? (row.kg_per_tray ?? 20) : null,
       boxes: Number(row.boxes),
       sell_rate: Number(row.sell_rate),
       line_total: Number(row.line_total),
@@ -802,6 +818,214 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
     discountAllocations,
     refund,
     returns,
+  };
+}
+
+function roundSaleMoney(value: number): number {
+  return Math.round((value + (value >= 0 ? Number.EPSILON : -Number.EPSILON)) * 100) / 100;
+}
+
+export interface BillReturnPreviewItemInput {
+  id: string;
+  unit?: string | null;
+  boxes: number;
+  sell_rate: number;
+}
+
+export interface BillReturnPreviewInput {
+  bill: {
+    subtotal: number;
+    discount?: number | null;
+    final_total?: number | null;
+  };
+  items: readonly BillReturnPreviewItemInput[];
+  returnedQuantities: Readonly<Record<string, number>>;
+  previousReturns?: readonly Pick<BillReturn, 'total_amount' | 'items'>[];
+  paymentAllocations?: readonly Pick<
+    BillPaymentAllocationDetail,
+    'amount' | 'status' | 'payment_status'
+  >[];
+  discountAllocations?: readonly Pick<
+    BillDiscountAllocationDetail,
+    'amount' | 'status' | 'discount_status'
+  >[];
+}
+
+export interface BillReturnPreview {
+  totalBoxes: number;
+  totalTrays: number;
+  totalGoodsValue: number;
+  billDiscountReversed: number;
+  netReturnAmount: number;
+  settlementDiscountReversed: number;
+  eligibleRefund: number;
+  duesReduction: number;
+  validItemsCount: number;
+  isFullReturn: boolean;
+}
+
+/**
+ * Mirrors Migration 017 `process_bill_return` so the return modal preview accounts for
+ * both New Sale bill discounts and Record Payment settlement discounts without treating
+ * either discount as refundable cash/UPI.
+ */
+export function calculateBillReturnPreview(input: BillReturnPreviewInput): BillReturnPreview {
+  const previouslyReturnedByItem = new Map<string, number>();
+  let prevReturnAmount = 0;
+
+  for (const ret of input.previousReturns ?? []) {
+    prevReturnAmount = roundSaleMoney(prevReturnAmount + (Number(ret.total_amount) || 0));
+    for (const retItem of ret.items ?? []) {
+      previouslyReturnedByItem.set(
+        retItem.bill_item_id,
+        (previouslyReturnedByItem.get(retItem.bill_item_id) ?? 0) + (Number(retItem.boxes) || 0)
+      );
+    }
+  }
+
+  let totalOriginalBoxes = 0;
+  let totalOriginalTrays = 0;
+  let alreadyReturnedBoxes = 0;
+  let alreadyReturnedTrays = 0;
+  let totalBoxes = 0;
+  let totalTrays = 0;
+  let totalGoodsValue = 0;
+  let validItemsCount = 0;
+
+  for (const item of input.items) {
+    const unit = normalizeInventoryUnit(item.unit);
+    const origQty = Number(item.boxes) || 0;
+    const prevQty = previouslyReturnedByItem.get(item.id) ?? 0;
+
+    if (unit === 'tray') {
+      totalOriginalTrays += origQty;
+      alreadyReturnedTrays += prevQty;
+    } else {
+      totalOriginalBoxes += origQty;
+      alreadyReturnedBoxes += prevQty;
+    }
+
+    const rawQty = Number(input.returnedQuantities[item.id] ?? 0);
+    const qty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 0;
+    if (qty > 0) {
+      if (unit === 'tray') totalTrays += qty;
+      else totalBoxes += qty;
+      totalGoodsValue = roundSaleMoney(
+        totalGoodsValue + calculateUnitLineTotal(qty, Number(item.sell_rate) || 0, unit)
+      );
+      validItemsCount += 1;
+    }
+  }
+
+  if (validItemsCount === 0) {
+    return {
+      totalBoxes: 0,
+      totalTrays: 0,
+      totalGoodsValue: 0,
+      billDiscountReversed: 0,
+      netReturnAmount: 0,
+      settlementDiscountReversed: 0,
+      eligibleRefund: 0,
+      duesReduction: 0,
+      validItemsCount: 0,
+      isFullReturn: false,
+    };
+  }
+
+  const isFullReturn =
+    alreadyReturnedBoxes + totalBoxes >= totalOriginalBoxes &&
+    alreadyReturnedTrays + totalTrays >= totalOriginalTrays;
+
+  const billSubtotal = Math.max(0, roundSaleMoney(Number(input.bill.subtotal) || 0));
+  const billDiscount = Math.max(0, roundSaleMoney(Number(input.bill.discount ?? 0) || 0));
+  const billFinalTotal = Math.max(
+    0,
+    roundSaleMoney(
+      input.bill.final_total != null
+        ? Number(input.bill.final_total)
+        : billSubtotal - billDiscount
+    )
+  );
+  const billValBeforeReturn = Math.max(0, roundSaleMoney(billFinalTotal - prevReturnAmount));
+
+  let billDiscountReversed = 0;
+  let netReturnAmount = 0;
+
+  if (isFullReturn) {
+    netReturnAmount = billValBeforeReturn;
+    billDiscountReversed = Math.max(0, roundSaleMoney(totalGoodsValue - netReturnAmount));
+  } else if (billSubtotal > 0 && billDiscount > 0) {
+    billDiscountReversed = roundSaleMoney(totalGoodsValue * (billDiscount / billSubtotal));
+    netReturnAmount = Math.max(0, roundSaleMoney(totalGoodsValue - billDiscountReversed));
+    if (roundSaleMoney(prevReturnAmount + netReturnAmount) > billFinalTotal) {
+      netReturnAmount = billValBeforeReturn;
+      billDiscountReversed = Math.max(0, roundSaleMoney(totalGoodsValue - netReturnAmount));
+    }
+  } else {
+    netReturnAmount = Math.min(totalGoodsValue, billValBeforeReturn);
+    billDiscountReversed = Math.max(0, roundSaleMoney(totalGoodsValue - netReturnAmount));
+  }
+
+  let activePaid = 0;
+  for (const pa of input.paymentAllocations ?? []) {
+    if (pa.status === 'active' && (pa.payment_status ?? 'active') === 'active') {
+      activePaid = roundSaleMoney(activePaid + (Number(pa.amount) || 0));
+    }
+  }
+
+  let activeSettleDisc = 0;
+  for (const da of input.discountAllocations ?? []) {
+    if (da.status === 'active' && (da.discount_status ?? 'active') === 'active') {
+      activeSettleDisc = roundSaleMoney(activeSettleDisc + (Number(da.amount) || 0));
+    }
+  }
+
+  const newNetSubtotal = Math.max(
+    0,
+    roundSaleMoney(billFinalTotal - (prevReturnAmount + netReturnAmount))
+  );
+
+  let settlementDiscountReversed = 0;
+  if (activeSettleDisc > 0) {
+    if (isFullReturn || newNetSubtotal <= 0) {
+      settlementDiscountReversed = activeSettleDisc;
+    } else if (roundSaleMoney(activePaid + activeSettleDisc) > newNetSubtotal) {
+      const propDiscReverse =
+        billValBeforeReturn > 0
+          ? roundSaleMoney(activeSettleDisc * (netReturnAmount / billValBeforeReturn))
+          : 0;
+      const minDiscReverse = Math.max(0, roundSaleMoney(activeSettleDisc - newNetSubtotal));
+      settlementDiscountReversed = Math.min(
+        activeSettleDisc,
+        Math.max(minDiscReverse, propDiscReverse)
+      );
+    }
+  }
+
+  const remainingSettleDisc = Math.max(
+    0,
+    roundSaleMoney(activeSettleDisc - settlementDiscountReversed)
+  );
+  const eligibleRefund = Math.max(
+    0,
+    roundSaleMoney(activePaid - Math.max(0, roundSaleMoney(newNetSubtotal - remainingSettleDisc)))
+  );
+  const duesReduction = Math.max(
+    0,
+    roundSaleMoney(netReturnAmount - eligibleRefund - settlementDiscountReversed)
+  );
+
+  return {
+    totalBoxes,
+    totalTrays,
+    totalGoodsValue,
+    billDiscountReversed,
+    netReturnAmount,
+    settlementDiscountReversed,
+    eligibleRefund,
+    duesReduction,
+    validItemsCount,
+    isFullReturn,
   };
 }
 

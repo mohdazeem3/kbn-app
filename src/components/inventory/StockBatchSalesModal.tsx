@@ -28,6 +28,12 @@ import {
   type BatchTraceabilityResult,
 } from '@/services/batchTraceability';
 import { formatDisplayDate, formatBatchDisplayName } from '@/services/inventory';
+import {
+  formatQtyWithKg,
+  formatRateWithUnit,
+  formatUnitLabel,
+  getTrayWeightKg,
+} from '@/services/unitHelpers';
 import type { PaymentStatus } from '@/types/database';
 
 interface StockBatchSalesModalProps {
@@ -245,8 +251,15 @@ export function StockBatchSalesModal({
                   </span>
                   <p className="tabular-nums mt-1 text-2xl font-extrabold text-leaf-950">
                     {summary.boxesReceived}{' '}
-                    <span className="text-sm font-semibold text-leaf-600">bxs</span>
+                    <span className="text-sm font-semibold text-leaf-600">
+                      {formatUnitLabel(summary.boxesReceived, summary.unit, { compact: summary.unit === 'box' })}
+                    </span>
                   </p>
+                  {summary.unit === 'tray' && (
+                    <span className="text-xs font-bold text-leaf-700">
+                      {getTrayWeightKg(summary.boxesReceived, 'tray')} kg
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wide text-leaf-600">
@@ -254,8 +267,15 @@ export function StockBatchSalesModal({
                   </span>
                   <p className="tabular-nums mt-1 text-2xl font-extrabold text-leaf-900">
                     {summary.netBoxesSold}{' '}
-                    <span className="text-sm font-semibold text-leaf-600">bxs</span>
+                    <span className="text-sm font-semibold text-leaf-600">
+                      {formatUnitLabel(summary.netBoxesSold, summary.unit, { compact: summary.unit === 'box' })}
+                    </span>
                   </p>
+                  {summary.unit === 'tray' && (
+                    <span className="text-xs font-bold text-leaf-700">
+                      {getTrayWeightKg(summary.netBoxesSold, 'tray')} kg
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wide text-leaf-600">
@@ -267,8 +287,15 @@ export function StockBatchSalesModal({
                     }`}
                   >
                     {summary.boxesRemaining}{' '}
-                    <span className="text-sm font-semibold text-leaf-600">bxs</span>
+                    <span className="text-sm font-semibold text-leaf-600">
+                      {formatUnitLabel(summary.boxesRemaining, summary.unit, { compact: summary.unit === 'box' })}
+                    </span>
                   </p>
+                  {summary.unit === 'tray' && (
+                    <span className="text-xs font-bold text-leaf-700">
+                      {getTrayWeightKg(summary.boxesRemaining, 'tray')} kg
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wide text-leaf-600">
@@ -331,8 +358,8 @@ export function StockBatchSalesModal({
                     <Undo2 className="h-4 w-4 text-amber-600" aria-hidden />
                     <span className="font-bold text-sm text-leaf-950">
                       Customer Returns on this Batch ({returns.length}{' '}
-                      {returns.length === 1 ? 'return' : 'returns'} • {summary.totalBoxesReturned}{' '}
-                      boxes restored)
+                      {returns.length === 1 ? 'return' : 'returns'} •{' '}
+                      {formatQtyWithKg(summary.totalBoxesReturned, summary.unit)} restored)
                     </span>
                   </div>
                   {showReturns ? (
@@ -351,7 +378,9 @@ export function StockBatchSalesModal({
                           <th className="py-2 px-3">Date</th>
                           <th className="py-2 px-3">Customer</th>
                           <th className="py-2 px-3">Original Invoice</th>
-                          <th className="py-2 px-3 text-right">Boxes Restored</th>
+                          <th className="py-2 px-3 text-right">
+                            {summary.unit === 'tray' ? 'Trays Restored' : 'Boxes Restored'}
+                          </th>
                           <th className="py-2 px-3 text-right">Rate</th>
                           <th className="py-2 px-3 text-right">Return Amount</th>
                           <th className="py-2 pl-3">Reason</th>
@@ -365,7 +394,7 @@ export function StockBatchSalesModal({
                             <td className="py-2 px-3 font-semibold">{r.customerName}</td>
                             <td className="py-2 px-3 text-leaf-700">{r.billNo}</td>
                             <td className="py-2 px-3 text-right font-extrabold text-amber-700">
-                              +{r.boxes} bxs
+                              +{formatQtyWithKg(r.boxes, summary.unit, { compact: summary.unit === 'box' })}
                             </td>
                             <td className="py-2 px-3 text-right">
                               ₹{r.sellRate.toLocaleString('en-IN')}
@@ -396,8 +425,8 @@ export function StockBatchSalesModal({
                   <div className="flex items-center gap-2">
                     <XCircle className="h-4 w-4 text-stone-500" aria-hidden />
                     <span className="font-bold text-sm text-stone-800">
-                      Cancelled Invoices ({cancelledSales.length} bills • {summary.cancelledBoxes}{' '}
-                      boxes restored to stock)
+                      Cancelled Invoices ({cancelledSales.length} bills •{' '}
+                      {formatQtyWithKg(summary.cancelledBoxes, summary.unit)} restored to stock)
                     </span>
                   </div>
                   {showCancelled ? (
@@ -419,7 +448,9 @@ export function StockBatchSalesModal({
                           <th className="py-2 pr-3">Invoice No</th>
                           <th className="py-2 px-3">Date</th>
                           <th className="py-2 px-3">Customer</th>
-                          <th className="py-2 px-3 text-right">Allocated Boxes</th>
+                          <th className="py-2 px-3 text-right">
+                            {summary.unit === 'tray' ? 'Allocated Trays' : 'Allocated Boxes'}
+                          </th>
                           <th className="py-2 pl-3">Cancellation Reason</th>
                         </tr>
                       </thead>
@@ -430,7 +461,7 @@ export function StockBatchSalesModal({
                             <td className="py-2 px-3">{formatDisplayDate(cs.billDate)}</td>
                             <td className="py-2 px-3 font-semibold">{cs.customerName}</td>
                             <td className="py-2 px-3 text-right font-extrabold text-stone-700">
-                              {cs.boxesAllocated} bxs (Restored)
+                              {formatQtyWithKg(cs.boxesAllocated, summary.unit, { compact: summary.unit === 'box' })} (Restored)
                             </td>
                             <td className="py-2 pl-3 italic text-stone-600">
                               {cs.cancelReason || 'Order cancelled'}
@@ -449,7 +480,7 @@ export function StockBatchSalesModal({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h4 className="font-display text-lg sm:text-xl font-bold text-leaf-950">
-                    Sales Breakdown — Where Did These Boxes Go?
+                    Sales Breakdown — Where Did This Stock Go?
                   </h4>
                   <p className="text-xs sm:text-sm text-leaf-600">
                     Every invoice that consumed stock from this exact delivery batch
@@ -458,7 +489,7 @@ export function StockBatchSalesModal({
                 <div className="text-right">
                   <span className="text-xs font-semibold text-leaf-600 block">Total Sold</span>
                   <span className="tabular-nums font-extrabold text-base sm:text-lg text-leaf-950">
-                    {summary.netBoxesSold} boxes{' '}
+                    {formatQtyWithKg(summary.netBoxesSold, summary.unit)}{' '}
                     {summary.totalBoxesReturned > 0 && (
                       <span className="text-xs font-normal text-leaf-600">
                         ({summary.grossBoxesSold} gross − {summary.totalBoxesReturned} ret)
@@ -515,7 +546,7 @@ export function StockBatchSalesModal({
                   }
                   description={
                     data.activeSales.length === 0
-                      ? `All ${summary.boxesReceived} boxes remain available in your godown.`
+                      ? `All ${formatQtyWithKg(summary.boxesReceived, summary.unit)} remain available in your godown.`
                       : 'Try adjusting your search query or payment status filter.'
                   }
                 />
@@ -558,7 +589,7 @@ export function StockBatchSalesModal({
                                 {sale.customerName}
                               </td>
                               <td className="py-3 px-3.5 text-right whitespace-nowrap font-extrabold text-leaf-950">
-                                <span>{sale.netBoxesSold} boxes</span>
+                                <span>{formatQtyWithKg(sale.netBoxesSold, summary.unit)}</span>
                                 {hasReturn && (
                                   <span className="block text-xs font-normal text-amber-700">
                                     ({sale.boxesAllocated} gross − {sale.boxesReturned} ret)
@@ -566,7 +597,7 @@ export function StockBatchSalesModal({
                                 )}
                               </td>
                               <td className="py-3 px-3.5 text-right font-medium text-leaf-800 whitespace-nowrap">
-                                ₹{sale.sellRate.toLocaleString('en-IN')}/box
+                                {formatRateWithUnit(sale.sellRate, summary.unit)}
                               </td>
                               <td className="py-3 px-3.5 text-right font-extrabold text-leaf-950 whitespace-nowrap">
                                 ₹{sale.netLineAmount.toLocaleString('en-IN')}
@@ -587,7 +618,7 @@ export function StockBatchSalesModal({
                             Total Quantity Sold:
                           </td>
                           <td className="py-3 px-3.5 text-right font-extrabold text-leaf-950">
-                            {filteredTotals.totalBoxes} boxes
+                            {formatQtyWithKg(filteredTotals.totalBoxes, summary.unit)}
                           </td>
                           <td className="py-3 px-3.5 text-right uppercase tracking-wider text-xs">
                             Total Line Amount:
@@ -628,7 +659,7 @@ export function StockBatchSalesModal({
                             <div>
                               <span className="text-leaf-500 font-semibold block">Quantity Taken:</span>
                               <span className="font-extrabold text-sm text-leaf-950">
-                                {sale.netBoxesSold} boxes
+                                {formatQtyWithKg(sale.netBoxesSold, summary.unit)}
                               </span>
                               {hasReturn && (
                                 <span className="block text-[11px] text-amber-700">
@@ -639,7 +670,7 @@ export function StockBatchSalesModal({
                             <div>
                               <span className="text-leaf-500 font-semibold block">Selling Rate:</span>
                               <span className="font-bold text-sm text-leaf-900">
-                                ₹{sale.sellRate.toLocaleString('en-IN')}/box
+                                {formatRateWithUnit(sale.sellRate, summary.unit)}
                               </span>
                             </div>
                             <div className="col-span-2 pt-1 border-t border-leaf-100 flex justify-between items-center">
@@ -657,7 +688,7 @@ export function StockBatchSalesModal({
                     <div className="rounded-xl bg-cream-100 p-4 border border-leaf-200 flex justify-between items-center text-sm font-bold text-leaf-950">
                       <span>Total Sold ({filteredSales.length} sales):</span>
                       <span className="text-right">
-                        <div>{filteredTotals.totalBoxes} boxes</div>
+                        <div>{formatQtyWithKg(filteredTotals.totalBoxes, summary.unit)}</div>
                         <div className="text-xs text-leaf-700 font-normal">
                           ₹{filteredTotals.totalAmount.toLocaleString('en-IN')}
                         </div>

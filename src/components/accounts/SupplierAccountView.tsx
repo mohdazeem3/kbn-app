@@ -37,6 +37,7 @@ import {
 } from '@/services/accounts';
 import { useCacheInvalidation } from '@/services/cache';
 import { formatDisplayDate, formatBatchDisplayName, getLocalIsoDate } from '@/services/inventory';
+import { formatSeparatedPackageTotals } from '@/services/unitHelpers';
 import type {
   DeliveryBalance,
   PaymentMode,
@@ -189,7 +190,10 @@ export function SupplierAccountView({
         subtitle:
           d.status === 'cancelled'
             ? `Cancelled delivery${d.cancel_reason ? `: ${d.cancel_reason}` : ''}`
-            : `${d.boxes_received} boxes of ${d.fruit_name} • ${paymentStatusLabel(d.payment_status)}`,
+            : `${formatSeparatedPackageTotals({
+                boxes: d.boxes_received,
+                trays: d.trays_received ?? 0,
+              })} of ${d.fruit_name} • ${paymentStatusLabel(d.payment_status)}`,
         amount: d.purchase_amount,
         statusLabel: d.status === 'cancelled' ? 'Cancelled' : paymentStatusLabel(d.payment_status),
         statusTone: d.status === 'cancelled' ? 'neutral' : paymentStatusTone(d.payment_status),
@@ -471,7 +475,10 @@ export function SupplierAccountView({
             <p className="mt-1 text-xs sm:text-sm font-semibold text-leaf-600">
               {balance.active_deliveries_count} deliver
               {balance.active_deliveries_count === 1 ? 'y' : 'ies'} •{' '}
-              {balance.total_boxes_received.toLocaleString('en-IN')} boxes
+              {formatSeparatedPackageTotals({
+                boxes: balance.total_boxes_received,
+                trays: balance.total_trays_received ?? 0,
+              })}
             </p>
           </div>
 
@@ -636,9 +643,13 @@ export function SupplierAccountView({
             />
           ) : (
             deliveries.map((del) => {
-              const hasSoldStock = del.boxes_remaining < del.boxes_received;
+              const soldBoxes = Math.max(0, del.boxes_received - del.boxes_remaining);
+              const soldTrays = Math.max(0, (del.trays_received ?? 0) - (del.trays_remaining ?? 0));
+              const hasSoldStock = soldBoxes > 0 || soldTrays > 0;
               const canCancel = del.status === 'active' && !hasSoldStock;
               const isCancellingThis = cancellingDeliveryId === del.delivery_id;
+              const hasBoxes = del.boxes_received > 0;
+              const hasTrays = (del.trays_received ?? 0) > 0;
 
               return (
                 <Card key={del.delivery_id} className="space-y-4 p-6 sm:p-7">
@@ -667,7 +678,23 @@ export function SupplierAccountView({
                         </span>
                         <span className="inline-flex items-center gap-1.5 font-semibold">
                           <Boxes className="h-4 w-4 text-leaf-500" aria-hidden />
-                          {del.boxes_remaining} / {del.boxes_received} boxes left
+                          {!hasTrays ? (
+                            <span>
+                              {del.boxes_remaining} / {del.boxes_received} boxes left
+                            </span>
+                          ) : !hasBoxes ? (
+                            <span>
+                              {del.trays_remaining ?? 0} / {del.trays_received ?? 0} trays (
+                              {del.remaining_tray_kg ?? (del.trays_remaining ?? 0) * 20} /{' '}
+                              {del.received_tray_kg ?? (del.trays_received ?? 0) * 20} kg) left
+                            </span>
+                          ) : (
+                            <span>
+                              {del.boxes_remaining}/{del.boxes_received} boxes •{' '}
+                              {del.trays_remaining ?? 0}/{del.trays_received ?? 0} trays (
+                              {del.remaining_tray_kg ?? (del.trays_remaining ?? 0) * 20} kg) left
+                            </span>
+                          )}
                         </span>
                       </div>
                       {del.status === 'cancelled' && del.cancel_reason && (
@@ -728,8 +755,9 @@ export function SupplierAccountView({
 
                   {del.status === 'active' && hasSoldStock && (
                     <p className="text-xs font-semibold text-leaf-600">
-                      Delivery cannot be cancelled because {del.boxes_received - del.boxes_remaining}{' '}
-                      box{del.boxes_received - del.boxes_remaining === 1 ? '' : 'es'} have already been sold.
+                      Delivery cannot be cancelled because{' '}
+                      {formatSeparatedPackageTotals({ boxes: soldBoxes, trays: soldTrays })}{' '}
+                      have already been sold.
                     </p>
                   )}
 
@@ -739,7 +767,12 @@ export function SupplierAccountView({
                         Cancel delivery {del.delivery_no}?
                       </p>
                       <p className="text-xs text-red-800">
-                        All {del.boxes_received} unsold boxes in this delivery will be removed from active stock, and the delivery will stay in audit history as Cancelled.
+                        All{' '}
+                        {formatSeparatedPackageTotals({
+                          boxes: del.boxes_received,
+                          trays: del.trays_received ?? 0,
+                        })}{' '}
+                        unsold stock in this delivery will be removed from active stock, and the delivery will stay in audit history as Cancelled.
                       </p>
 
                       {del.amount_paid > 0 && (

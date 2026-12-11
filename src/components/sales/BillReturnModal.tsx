@@ -19,7 +19,18 @@ import {
   TextInput,
 } from '@/components/ui';
 import { formatDisplayDate, getLocalIsoDate } from '@/services/inventory';
-import { getBillDetail, listBills, processBillReturn } from '@/services/sales';
+import {
+  calculateUnitLineTotal,
+  formatQtyWithKg,
+  formatRateWithUnit,
+  formatSeparatedPackageTotals,
+} from '@/services/unitHelpers';
+import {
+  calculateBillReturnPreview,
+  getBillDetail,
+  listBills,
+  processBillReturn,
+} from '@/services/sales';
 import type {
   BillBalance,
   BillDetail,
@@ -185,66 +196,31 @@ export function BillReturnModal({
     return map;
   }, [detail]);
 
-  // Items return calculations
+  // Items return calculations (matches Migration 017 process_bill_return)
   const returnSummary = useMemo(() => {
     if (!detail) {
       return {
         totalBoxes: 0,
+        totalTrays: 0,
         totalGoodsValue: 0,
+        billDiscountReversed: 0,
+        netReturnAmount: 0,
+        settlementDiscountReversed: 0,
         eligibleRefund: 0,
         duesReduction: 0,
         validItemsCount: 0,
+        isFullReturn: false,
       };
     }
 
-    let totalBoxes = 0;
-    let totalGoodsValue = 0;
-    let validItemsCount = 0;
-
-    for (const item of detail.items) {
-      const qty = returnedBoxes[item.id] || 0;
-      if (qty > 0) {
-        totalBoxes += qty;
-        totalGoodsValue += Math.round(qty * item.sell_rate * 100) / 100;
-        validItemsCount += 1;
-      }
-    }
-
-    totalGoodsValue = Math.round(totalGoodsValue * 100) / 100;
-
-    // Financial check: active money currently held on this bill
-    // Note: paymentAllocations with status === 'active' already exclude refunded allocations
-    let activePaid = 0;
-    for (const pa of detail.paymentAllocations) {
-      if (pa.status === 'active') {
-        activePaid += pa.amount;
-      }
-    }
-
-    let prevReturnAmount = 0;
-    for (const r of detail.returns ?? []) {
-      prevReturnAmount += r.total_amount;
-    }
-
-    const newNetSubtotal = Math.max(
-      0,
-      Math.round((detail.bill.subtotal - (prevReturnAmount + totalGoodsValue)) * 100) / 100
-    );
-
-    // If active paid money exceeds the new net subtotal of the bill, surplus is eligible for cash/UPI refund:
-    const eligibleRefund = Math.max(0, Math.round((activePaid - newNetSubtotal) * 100) / 100);
-    const duesReduction = Math.max(
-      0,
-      Math.round((totalGoodsValue - eligibleRefund) * 100) / 100
-    );
-
-    return {
-      totalBoxes,
-      totalGoodsValue,
-      eligibleRefund,
-      duesReduction,
-      validItemsCount,
-    };
+    return calculateBillReturnPreview({
+      bill: detail.bill,
+      items: detail.items,
+      returnedQuantities: returnedBoxes,
+      previousReturns: detail.returns,
+      paymentAllocations: detail.paymentAllocations,
+      discountAllocations: detail.discountAllocations,
+    });
   }, [detail, returnedBoxes]);
 
   const handleBoxChange = (billItemId: string, maxAvailable: number, val: string) => {
@@ -276,7 +252,7 @@ export function BillReturnModal({
       }));
 
     if (itemsPayload.length === 0) {
-      setSubmitError('Enter at least one box to return.');
+      setSubmitError('Enter at least one box or tray to return.');
       return;
     }
 
@@ -347,9 +323,12 @@ export function BillReturnModal({
 
           <div className="rounded-xl border border-leaf-100 bg-cream-50 p-4 text-left text-sm space-y-2">
             <div className="flex justify-between font-semibold">
-              <span className="text-leaf-700">Boxes Restored to Stock:</span>
+              <span className="text-leaf-700">Stock Restored to Godown:</span>
               <span className="font-bold text-leaf-950">
-                {successResult.result.returned_boxes} box(es)
+                {formatSeparatedPackageTotals({
+                  boxes: successResult.result.returned_boxes,
+                  trays: successResult.result.returned_trays ?? 0,
+                })}
               </span>
             </div>
             <div className="flex justify-between font-semibold">
@@ -511,10 +490,11 @@ export function BillReturnModal({
                           {item.fruit_name_snapshot} — {item.variety_name_snapshot}
                         </p>
                         <p className="text-xs text-stone-600 mt-0.5">
-                          Sold: <strong>{item.boxes} bx</strong> @ ₹{item.sell_rate}/bx
+                          Sold: <strong>{formatQtyWithKg(item.boxes, item.unit)}</strong> @{' '}
+                          {formatRateWithUnit(item.sell_rate, item.unit)}
                           {prevReturned > 0 && (
                             <span className="text-amber-700 font-semibold ml-1.5">
-                              ({prevReturned} bx already returned)
+                              ({formatQtyWithKg(prevReturned, item.unit, { compact: true })} already returned)
                             </span>
                           )}
                         </p>
@@ -551,10 +531,11 @@ export function BillReturnModal({
                     {currentEntered > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-mango-200 flex justify-between items-center text-xs">
                         <span className="text-mango-900 font-semibold">
-                          {currentEntered} box(es) × ₹{item.sell_rate}
+                          {formatQtyWithKg(currentEntered, item.unit)} ×{' '}
+                          {formatRateWithUnit(item.sell_rate, item.unit)}
                         </span>
                         <span className="font-extrabold text-mango-950 text-sm">
-                          = ₹{(currentEntered * item.sell_rate).toLocaleString('en-IN')}
+                          = ₹{calculateUnitLineTotal(currentEntered, item.sell_rate, item.unit).toLocaleString('en-IN')}
                         </span>
                       </div>
                     )}
@@ -567,11 +548,34 @@ export function BillReturnModal({
           {/* Refund Method & Calculations Strip */}
           {returnSummary.validItemsCount > 0 && (
             <div className="rounded-xl border-2 border-mango-300 bg-mango-50/70 p-4 space-y-3">
-              <div className="flex justify-between items-center text-sm font-bold">
-                <span className="text-mango-950">Total Return Goods Value:</span>
-                <span className="text-base text-mango-950 font-black tabular-nums">
-                  ₹{returnSummary.totalGoodsValue.toLocaleString('en-IN')} ({returnSummary.totalBoxes} bx)
-                </span>
+              <div className="space-y-1">
+                <div className="flex justify-between items-center text-sm font-bold">
+                  <span className="text-mango-950">Total Return Value:</span>
+                  <span className="text-base text-mango-950 font-black tabular-nums">
+                    ₹{returnSummary.netReturnAmount.toLocaleString('en-IN')} (
+                    {formatSeparatedPackageTotals(
+                      { boxes: returnSummary.totalBoxes, trays: returnSummary.totalTrays },
+                      { compact: true }
+                    )}
+                    )
+                  </span>
+                </div>
+                {returnSummary.billDiscountReversed > 0 && (
+                  <div className="space-y-0.5 text-xs text-stone-600">
+                    <div className="flex justify-between">
+                      <span>Gross Goods Value:</span>
+                      <span className="tabular-nums font-medium">
+                        ₹{returnSummary.totalGoodsValue.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-amber-800">
+                      <span>Bill Discount Reversed:</span>
+                      <span className="tabular-nums font-semibold">
+                        −₹{returnSummary.billDiscountReversed.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Refund breakdown */}
@@ -583,6 +587,14 @@ export function BillReturnModal({
                       ₹{returnSummary.eligibleRefund.toLocaleString('en-IN')}
                     </span>
                   </div>
+                  {returnSummary.settlementDiscountReversed > 0 && (
+                    <div className="flex justify-between text-amber-800">
+                      <span>Settlement Discount Reversed (not refundable):</span>
+                      <span className="font-bold tabular-nums">
+                        ₹{returnSummary.settlementDiscountReversed.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
                   {returnSummary.duesReduction > 0 && (
                     <div className="flex justify-between text-stone-600">
                       <span>Remaining Return Dues Credit:</span>
@@ -628,10 +640,22 @@ export function BillReturnModal({
                   <p className="font-semibold text-leaf-950">
                     Credit Customer Account (No Cash Payout):
                   </p>
-                  <p className="text-stone-600">
-                    This bill had an unpaid balance. Returning these boxes reduces customer&apos;s
-                    outstanding dues by ₹{returnSummary.duesReduction.toLocaleString('en-IN')}.
-                  </p>
+                  {returnSummary.duesReduction > 0 ? (
+                    <p className="text-stone-600">
+                      Returning these items reduces customer&apos;s outstanding dues by ₹
+                      {returnSummary.duesReduction.toLocaleString('en-IN')}.
+                    </p>
+                  ) : (
+                    <p className="text-stone-600">
+                      No cash/UPI refund applies; bill balance and settlement discount allocations will be updated.
+                    </p>
+                  )}
+                  {returnSummary.settlementDiscountReversed > 0 && (
+                    <p className="text-amber-800 font-medium">
+                      Settlement discount reversed (not refundable as cash): ₹
+                      {returnSummary.settlementDiscountReversed.toLocaleString('en-IN')}.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -657,12 +681,23 @@ export function BillReturnModal({
                 <span>Confirm Bill Return &amp; Stock Restoration</span>
               </div>
               <p className="text-xs text-red-900 leading-relaxed">
-                You are returning <strong>{returnSummary.totalBoxes} box(es)</strong> for{' '}
-                <strong>₹{returnSummary.totalGoodsValue.toLocaleString('en-IN')}</strong>. Stock
+                You are returning{' '}
+                <strong>
+                  {formatSeparatedPackageTotals({
+                    boxes: returnSummary.totalBoxes,
+                    trays: returnSummary.totalTrays,
+                  })}
+                </strong>{' '}
+                for <strong>₹{returnSummary.netReturnAmount.toLocaleString('en-IN')}</strong>. Stock
                 will be restored to the original delivery batch immediately.
                 {returnSummary.eligibleRefund > 0
                   ? ` Customer will be refunded ₹${returnSummary.eligibleRefund.toLocaleString('en-IN')} via ${refundMode?.toUpperCase()}.`
-                  : ' Customer balance will be credited.'}
+                  : returnSummary.duesReduction > 0
+                    ? ` Customer dues will be reduced by ₹${returnSummary.duesReduction.toLocaleString('en-IN')}.`
+                    : ' Bill balance and settlement discount allocations will be updated.'}
+                {returnSummary.settlementDiscountReversed > 0
+                  ? ` Settlement discount of ₹${returnSummary.settlementDiscountReversed.toLocaleString('en-IN')} will be reversed (not refunded as cash).`
+                  : ''}
               </p>
               <div className="flex justify-end gap-2 pt-1">
                 <Button
@@ -703,7 +738,12 @@ export function BillReturnModal({
                 disabled={returnSummary.validItemsCount === 0 || processing}
                 onClick={() => setShowConfirm(true)}
               >
-                Review &amp; Confirm Return ({returnSummary.totalBoxes} bx)
+                Review &amp; Confirm Return (
+                {formatSeparatedPackageTotals(
+                  { boxes: returnSummary.totalBoxes, trays: returnSummary.totalTrays },
+                  { compact: true }
+                )}
+                )
               </Button>
             </div>
           )}

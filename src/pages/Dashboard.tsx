@@ -26,6 +26,10 @@ import {
   getDashboardData,
 } from '@/services/dashboard';
 import { listStockBatches } from '@/services/inventory';
+import {
+  formatQtyWithKg,
+  formatSeparatedPackageTotals,
+} from '@/services/unitHelpers';
 import { useCacheInvalidation } from '@/services/cache';
 import type { DashboardData, StockBatchView } from '@/types/database';
 import type { Page } from './pageTypes';
@@ -119,19 +123,26 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
   const upiFromTodayBills = breakdown?.upi_from_today_bills ?? 0;
   const upiFromOldDues = breakdown?.upi_from_old_dues ?? 0;
 
-  // Compute low stock fruits from active stock batches
+  // Compute low stock fruits separated by unit (never combine Boxes and Trays)
   const lowStockFruits = useMemo(() => {
-    const map = new Map<string, { fruit_id: string; fruit_name: string; boxes_remaining: number }>();
+    const map = new Map<
+      string,
+      { key: string; fruit_id: string; fruit_name: string; unit: 'box' | 'tray'; boxes_remaining: number }
+    >();
     for (const b of stockBatches) {
-      const existing = map.get(b.fruit_id) || {
+      const unit = b.unit === 'tray' ? 'tray' : 'box';
+      const key = `${b.fruit_id}:${unit}`;
+      const existing = map.get(key) || {
+        key,
         fruit_id: b.fruit_id,
         fruit_name: b.fruit_name,
+        unit,
         boxes_remaining: 0,
       };
       existing.boxes_remaining += b.boxes_remaining;
-      map.set(b.fruit_id, existing);
+      map.set(key, existing);
     }
-    // Low stock: fruits with remaining boxes <= 15
+    // Low stock: items with remaining boxes/trays <= 15
     const alertItems = Array.from(map.values())
       .filter((f) => f.boxes_remaining <= 15)
       .sort((a, b) => a.boxes_remaining - b.boxes_remaining)
@@ -145,8 +156,14 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
     return alertItems;
   }, [stockBatches]);
 
-  const totalGodownBoxes = useMemo(() => {
-    return stockBatches.reduce((acc, b) => acc + (b.boxes_remaining || 0), 0);
+  const { totalGodownBoxes, totalGodownTrays } = useMemo(() => {
+    let boxes = 0;
+    let trays = 0;
+    for (const b of stockBatches) {
+      if (b.unit === 'tray') trays += b.boxes_remaining || 0;
+      else boxes += b.boxes_remaining || 0;
+    }
+    return { totalGodownBoxes: boxes, totalGodownTrays: trays };
   }, [stockBatches]);
 
   return (
@@ -483,7 +500,7 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                   ) : (
                     lowStockFruits.map((item) => (
                       <div
-                        key={item.fruit_id}
+                        key={item.key}
                         className="flex items-center justify-between py-2.5 sm:py-3"
                       >
                         <div className="flex items-center gap-3 min-w-0 pr-2">
@@ -493,9 +510,14 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                           <div className="min-w-0">
                             <p className="text-xs sm:text-sm font-bold text-stone-900 truncate">
                               {item.fruit_name}
+                              {item.unit === 'tray' && (
+                                <span className="ml-1.5 text-[10px] font-extrabold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
+                                  Tray
+                                </span>
+                              )}
                             </p>
                             <p className="text-[11px] font-medium text-stone-500 mt-0.5">
-                              Only {item.boxes_remaining} {item.boxes_remaining === 1 ? 'box' : 'boxes'} left
+                              Only {formatQtyWithKg(item.boxes_remaining, item.unit)} left
                             </p>
                           </div>
                         </div>
@@ -515,7 +537,10 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                   <span>
                     Total Godown Stock:{' '}
                     <strong className="font-bold text-leaf-950 tabular-nums">
-                      {totalGodownBoxes} boxes
+                      {formatSeparatedPackageTotals({
+                        boxes: totalGodownBoxes,
+                        trays: totalGodownTrays,
+                      })}
                     </strong>
                   </span>
                 </div>

@@ -1,5 +1,10 @@
 import { supabase } from '@/lib/supabase';
 import { appCache, TTL, invalidateOnStockDelivery } from './cache';
+import {
+  calculateUnitLineTotal,
+  getTrayWeightKg,
+  normalizeInventoryUnit,
+} from './unitHelpers';
 import type {
   AvailableStockBatch,
   DeliveryBalance,
@@ -17,6 +22,8 @@ interface RawBatchJoinRow {
   line_no: number;
   fruit_id: string;
   variety_id: string;
+  unit?: string | null;
+  kg_per_tray?: number | null;
   boxes_received: number;
   boxes_remaining: number;
   purchase_rate: number;
@@ -203,6 +210,8 @@ export async function receiveStockDelivery(input: ReceiveStockDeliveryInput): Pr
 
   let computedTotal = 0;
   const payloadItems = input.items.map((item, idx) => {
+    const unit = normalizeInventoryUnit(item.unit);
+    const unitLabel = unit === 'tray' ? 'Trays' : 'Boxes';
     if (!item.fruit_id) {
       throw new Error(`Select a fruit category on line ${idx + 1}.`);
     }
@@ -210,18 +219,19 @@ export async function receiveStockDelivery(input: ReceiveStockDeliveryInput): Pr
       throw new Error(`Select a variety on line ${idx + 1}.`);
     }
     if (!Number.isInteger(item.boxes) || item.boxes <= 0) {
-      throw new Error(`Boxes on line ${idx + 1} must be a whole number greater than zero.`);
+      throw new Error(`${unitLabel} on line ${idx + 1} must be a whole number greater than zero.`);
     }
     if (!Number.isFinite(item.purchase_rate) || item.purchase_rate <= 0) {
       throw new Error(`Purchase rate on line ${idx + 1} must be greater than zero.`);
     }
     const rate = Math.round(item.purchase_rate * 100) / 100;
-    computedTotal += Math.round(item.boxes * rate * 100) / 100;
+    computedTotal += calculateUnitLineTotal(item.boxes, rate, unit);
     return {
       fruit_id: item.fruit_id,
       variety_id: item.variety_id,
       boxes: item.boxes,
       purchase_rate: rate,
+      unit,
     };
   });
 
@@ -282,7 +292,7 @@ export async function listStockBatches(options?: {
         supabase
           .from('available_stock_batches')
           .select(
-            'batch_id, delivery_id, delivery_no, received_date, line_no, fruit_id, fruit_name, variety_id, variety_name, default_sell_rate, supplier_id, supplier_name, supplier_active, boxes_received, boxes_remaining, boxes_sold, purchase_rate, purchase_amount, remaining_stock_value, delivery_note, created_at'
+            'batch_id, delivery_id, delivery_no, received_date, line_no, fruit_id, fruit_name, variety_id, variety_name, default_sell_rate, supplier_id, supplier_name, supplier_active, boxes_received, boxes_remaining, boxes_sold, purchase_rate, purchase_amount, remaining_stock_value, delivery_note, created_at, unit, kg_per_tray, received_kg, remaining_kg'
           )
           .order('received_date', { ascending: false })
           .order('created_at', { ascending: false })
@@ -290,7 +300,7 @@ export async function listStockBatches(options?: {
         supabase
           .from('delivery_balances')
           .select(
-            'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+            'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, trays_received, trays_remaining, received_tray_kg, remaining_tray_kg, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
           )
           .eq('status', 'active'),
       ]);
@@ -309,11 +319,18 @@ export async function listStockBatches(options?: {
 
       return ((batchesRes.data ?? []) as AvailableStockBatch[]).map((batch) => {
         const del = deliveryMap.get(batch.delivery_id);
+        const unit = normalizeInventoryUnit(batch.unit);
+        const boxesReceived = Number(batch.boxes_received);
+        const boxesRemaining = Number(batch.boxes_remaining);
         return {
           ...batch,
+          unit,
+          kg_per_tray: unit === 'tray' ? (batch.kg_per_tray ?? 20) : null,
+          received_kg: unit === 'tray' ? Number(batch.received_kg ?? getTrayWeightKg(boxesReceived, unit)) : null,
+          remaining_kg: unit === 'tray' ? Number(batch.remaining_kg ?? getTrayWeightKg(boxesRemaining, unit)) : null,
           batch_display_name: formatBatchDisplayName(batch),
-          boxes_received: Number(batch.boxes_received),
-          boxes_remaining: Number(batch.boxes_remaining),
+          boxes_received: boxesReceived,
+          boxes_remaining: boxesRemaining,
           boxes_sold: Number(batch.boxes_sold),
           purchase_rate: Number(batch.purchase_rate),
           purchase_amount: Number(batch.purchase_amount),
@@ -409,7 +426,7 @@ export async function listHistoricalStockBatches(
           supabase
             .from('available_stock_batches')
             .select(
-              'batch_id, delivery_id, delivery_no, received_date, line_no, fruit_id, fruit_name, variety_id, variety_name, default_sell_rate, supplier_id, supplier_name, supplier_active, boxes_received, boxes_remaining, boxes_sold, purchase_rate, purchase_amount, remaining_stock_value, delivery_note, created_at'
+              'batch_id, delivery_id, delivery_no, received_date, line_no, fruit_id, fruit_name, variety_id, variety_name, default_sell_rate, supplier_id, supplier_name, supplier_active, boxes_received, boxes_remaining, boxes_sold, purchase_rate, purchase_amount, remaining_stock_value, delivery_note, created_at, unit, kg_per_tray, received_kg, remaining_kg'
             )
             .lte('received_date', asOfDate)
             .order('received_date', { ascending: false })
@@ -421,7 +438,7 @@ export async function listHistoricalStockBatches(
           supabase
             .from('delivery_balances')
             .select(
-              'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
+              'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, trays_received, trays_remaining, received_tray_kg, remaining_tray_kg, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at'
             )
             .eq('status', 'active')
             .lte('received_date', asOfDate)
@@ -505,6 +522,7 @@ export async function listHistoricalStockBatches(
       // Reconstruct historical batch positions
       return ((batchesRes.data ?? []) as AvailableStockBatch[]).map((batch) => {
         const del = deliveryMap.get(batch.delivery_id);
+        const unit = normalizeInventoryUnit(batch.unit);
         const boxesReceived = Number(batch.boxes_received);
         const purchaseRate = Number(batch.purchase_rate);
 
@@ -512,10 +530,14 @@ export async function listHistoricalStockBatches(
         const returned = returnsMap.get(batch.batch_id) || 0;
         const netSold = Math.max(0, grossSold - returned);
         const historicalRemaining = Math.max(0, boxesReceived - netSold);
-        const historicalStockValue = Math.round(historicalRemaining * purchaseRate * 100) / 100;
+        const historicalStockValue = calculateUnitLineTotal(historicalRemaining, purchaseRate, unit);
 
         return {
           ...batch,
+          unit,
+          kg_per_tray: unit === 'tray' ? (batch.kg_per_tray ?? 20) : null,
+          received_kg: unit === 'tray' ? getTrayWeightKg(boxesReceived, unit) : null,
+          remaining_kg: unit === 'tray' ? getTrayWeightKg(historicalRemaining, unit) : null,
           batch_display_name: formatBatchDisplayName(batch),
           boxes_received: boxesReceived,
           boxes_remaining: historicalRemaining,
@@ -547,13 +569,13 @@ export async function getDeliveryDetail(deliveryId: string): Promise<DeliveryDet
     supabase
       .from('delivery_balances')
       .select(
-        'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at, fruit_ids, fruit_count'
+        'delivery_id, delivery_no, supplier_id, supplier_name, supplier_active, fruit_id, fruit_name, received_date, boxes_received, boxes_remaining, trays_received, trays_remaining, received_tray_kg, remaining_tray_kg, purchase_amount, amount_paid, outstanding_amount, payment_status, status, cancelled_at, cancel_reason, note, created_at, fruit_ids, fruit_count'
       )
       .eq('delivery_id', deliveryId)
       .single(),
     supabase
       .from('stock_batches')
-      .select('id, delivery_id, line_no, fruit_id, variety_id, boxes_received, boxes_remaining, purchase_rate, purchase_amount, fruits(name), fruit_varieties(name)')
+      .select('id, delivery_id, line_no, fruit_id, variety_id, unit, kg_per_tray, boxes_received, boxes_remaining, purchase_rate, purchase_amount, fruits(name), fruit_varieties(name)')
       .eq('delivery_id', deliveryId)
       .order('line_no', { ascending: true }),
   ]);
@@ -587,6 +609,8 @@ export async function getDeliveryDetail(deliveryId: string): Promise<DeliveryDet
   const batches: DeliveryBatchDetail[] = rawBatches.map((b) => {
     const boxesReceived = Number(b.boxes_received);
     const boxesRemaining = Number(b.boxes_remaining);
+    const unit = normalizeInventoryUnit(b.unit);
+    const rate = Number(b.purchase_rate);
     const fruitName = Array.isArray(b.fruits)
       ? b.fruits[0]?.name ?? 'Unknown Fruit'
       : b.fruits?.name ?? 'Unknown Fruit';
@@ -602,11 +626,13 @@ export async function getDeliveryDetail(deliveryId: string): Promise<DeliveryDet
       fruit_name: fruitName,
       variety_id: b.variety_id,
       variety_name: varietyName,
+      unit,
+      kg_per_tray: unit === 'tray' ? (b.kg_per_tray ?? 20) : null,
       boxes_received: boxesReceived,
       boxes_remaining: boxesRemaining,
       boxes_sold: Math.max(0, boxesReceived - boxesRemaining),
-      purchase_rate: Number(b.purchase_rate),
-      purchase_amount: Number(b.purchase_amount ?? (boxesReceived * Number(b.purchase_rate))),
+      purchase_rate: rate,
+      purchase_amount: Number(b.purchase_amount ?? calculateUnitLineTotal(boxesReceived, rate, unit)),
       has_allocations: allocatedBatchIds.has(b.id),
     };
   });
@@ -637,6 +663,8 @@ export async function editStockDelivery(
   }
 
   const payloadItems = input.items.map((item, idx) => {
+    const unit = normalizeInventoryUnit(item.unit);
+    const unitLabel = unit === 'tray' ? 'Trays' : 'Boxes';
     if (!item.fruit_id) {
       throw new Error(`Select a fruit category on line ${idx + 1}.`);
     }
@@ -644,7 +672,7 @@ export async function editStockDelivery(
       throw new Error(`Select a variety on line ${idx + 1}.`);
     }
     if (!Number.isInteger(item.boxes) || item.boxes <= 0) {
-      throw new Error(`Boxes on line ${idx + 1} must be a whole number greater than zero.`);
+      throw new Error(`${unitLabel} on line ${idx + 1} must be a whole number greater than zero.`);
     }
     if (!Number.isFinite(item.purchase_rate) || item.purchase_rate <= 0) {
       throw new Error(`Purchase rate on line ${idx + 1} must be greater than zero.`);
@@ -654,6 +682,7 @@ export async function editStockDelivery(
       batch_id: item.batch_id || null,
       fruit_id: item.fruit_id,
       variety_id: item.variety_id,
+      unit,
       boxes: item.boxes,
       purchase_rate: Math.round(item.purchase_rate * 100) / 100,
     };

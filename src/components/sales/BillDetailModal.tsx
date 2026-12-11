@@ -20,6 +20,11 @@ import { PrintableBillModal } from '@/components/sales/PrintableBillModal';
 import { WhatsAppShareModal } from '@/components/sales/WhatsAppShareModal';
 import { BillReturnModal } from '@/components/sales/BillReturnModal';
 import { formatDisplayDate, formatBatchDisplayName } from '@/services/inventory';
+import {
+  formatQtyWithKg,
+  formatRateWithUnit,
+  formatSeparatedPackageTotals,
+} from '@/services/unitHelpers';
 import { cancelBill, getBillDetail } from '@/services/sales';
 import type { BillDetail, PaymentMode, PaymentStatus } from '@/types/database';
 
@@ -305,8 +310,8 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                         {item.line_no}. {item.fruit_name_snapshot} — {item.variety_name_snapshot}
                       </p>
                       <p className="tabular-nums text-sm font-semibold text-leaf-600">
-                        {item.boxes} {item.boxes === 1 ? 'box' : 'boxes'} × ₹
-                        {item.sell_rate.toLocaleString('en-IN')}/box
+                        {formatQtyWithKg(item.boxes, item.unit)} ×{' '}
+                        {formatRateWithUnit(item.sell_rate, item.unit)}
                       </p>
                     </div>
                     <p className="tabular-nums text-lg font-extrabold text-leaf-950">
@@ -336,7 +341,7 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                             </span>
                           </span>
                           <span className="tabular-nums font-bold text-leaf-950">
-                            {alloc.boxes} {alloc.boxes === 1 ? 'box' : 'boxes'}
+                            {formatQtyWithKg(alloc.boxes, item.unit)}
                           </span>
                         </li>
                       ))}
@@ -477,7 +482,12 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
 
                     <div className="flex justify-between font-semibold">
                       <span>Restored to stock:</span>
-                      <span className="font-extrabold">{ret.total_boxes} box(es)</span>
+                      <span className="font-extrabold">
+                        {formatSeparatedPackageTotals({
+                          boxes: ret.total_boxes,
+                          trays: ret.total_trays ?? 0,
+                        })}
+                      </span>
                     </div>
 
                     {ret.refund_amount > 0 && (
@@ -499,7 +509,8 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                         {ret.items.map((i) => (
                           <div key={i.id} className="flex justify-between text-stone-700">
                             <span>
-                              {i.fruit_name_snapshot} — {i.variety_name_snapshot} ({i.boxes} bx)
+                              {i.fruit_name_snapshot} — {i.variety_name_snapshot} (
+                              {formatQtyWithKg(i.boxes, i.unit, { compact: i.unit === 'box' })})
                             </span>
                             <span className="font-bold">
                               ₹{i.line_total.toLocaleString('en-IN')}

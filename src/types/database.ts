@@ -72,11 +72,14 @@ export interface CustomerInput {
 
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'cancelled';
 
+export type InventoryUnit = 'box' | 'tray';
+
 export interface ReceiveStockItemInput {
   fruit_id: string;
   variety_id: string;
   boxes: number;
   purchase_rate: number;
+  unit?: InventoryUnit;
 }
 
 export interface ReceiveStockDeliveryInput {
@@ -97,6 +100,7 @@ export interface EditStockBatchItemInput {
   variety_id: string;
   boxes: number;
   purchase_rate: number;
+  unit?: InventoryUnit;
 }
 
 export interface EditStockDeliveryInput {
@@ -110,6 +114,7 @@ export interface EditStockDeliveryResult {
   delivery_id: string;
   delivery_no: string;
   total_boxes: number;
+  total_trays?: number;
   total_amount: number;
   amount_paid: number;
   outstanding_amount: number;
@@ -123,6 +128,8 @@ export interface DeliveryBatchDetail {
   fruit_name: string;
   variety_id: string;
   variety_name: string;
+  unit: InventoryUnit;
+  kg_per_tray: number | null;
   boxes_received: number;
   boxes_remaining: number;
   boxes_sold: number;
@@ -147,6 +154,8 @@ export interface StockDeliveryCorrection {
   new_items: unknown[];
   previous_total_boxes: number;
   new_total_boxes: number;
+  previous_total_trays?: number;
+  new_total_trays?: number;
   previous_total_amount: number;
   new_total_amount: number;
   created_at: string;
@@ -166,6 +175,10 @@ export interface AvailableStockBatch {
   supplier_id: string;
   supplier_name: string;
   supplier_active: boolean;
+  unit: InventoryUnit;
+  kg_per_tray: number | null;
+  received_kg?: number | null;
+  remaining_kg?: number | null;
   boxes_received: number;
   boxes_remaining: number;
   boxes_sold: number;
@@ -188,6 +201,10 @@ export interface DeliveryBalance {
   received_date: string;
   boxes_received: number;
   boxes_remaining: number;
+  trays_received?: number;
+  trays_remaining?: number;
+  received_tray_kg?: number;
+  remaining_tray_kg?: number;
   purchase_amount: number;
   amount_paid: number;
   outstanding_amount: number;
@@ -225,6 +242,7 @@ export interface CreateBillItemInput {
   variety_id: string;
   boxes: number;
   sell_rate: number;
+  unit?: InventoryUnit;
   allocations: CreateBillBatchAllocationInput[];
 }
 
@@ -253,6 +271,8 @@ export interface CustomerBillItemRecord {
   line_no: number;
   fruit_name_snapshot: string;
   variety_name_snapshot: string;
+  unit: InventoryUnit;
+  kg_per_tray: number | null;
   boxes: number;
   sell_rate: number;
   line_total: number;
@@ -301,6 +321,8 @@ export interface BillItemDetail {
   variety_id: string;
   fruit_name_snapshot: string;
   variety_name_snapshot: string;
+  unit: InventoryUnit;
+  kg_per_tray: number | null;
   boxes: number;
   sell_rate: number;
   line_total: number;
@@ -366,6 +388,8 @@ export interface BillReturnItem {
   variety_id: string;
   fruit_name_snapshot: string;
   variety_name_snapshot: string;
+  unit: InventoryUnit;
+  kg_per_tray: number | null;
   boxes: number;
   sell_rate: number;
   line_total: number;
@@ -380,6 +404,7 @@ export interface BillReturn {
   customer_name_snapshot: string;
   return_date: string;
   total_boxes: number;
+  total_trays?: number;
   total_amount: number;
   refund_amount: number;
   refund_mode: PaymentMode | null;
@@ -408,6 +433,8 @@ export interface ProcessBillReturnResult {
   return_id: string;
   return_no: string;
   returned_boxes: number;
+  returned_trays?: number;
+  returned_tray_kg?: number;
   return_amount: number;
   refund_amount: number;
   refund_mode: PaymentMode | null;
@@ -557,6 +584,7 @@ export interface SupplierBalance {
   opening_balance_outstanding: number;
   active_deliveries_count: number;
   total_boxes_received: number;
+  total_trays_received?: number;
   deliveries_total: number;
   deliveries_paid: number;
   deliveries_outstanding: number;
