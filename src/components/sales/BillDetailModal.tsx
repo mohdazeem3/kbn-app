@@ -25,8 +25,13 @@ import {
   formatRateWithUnit,
   formatSeparatedPackageTotals,
 } from '@/services/unitHelpers';
-import { cancelBill, getBillDetail } from '@/services/sales';
-import type { BillDetail, PaymentMode, PaymentStatus } from '@/types/database';
+import {
+  type BillDisplayPaymentStatus,
+  cancelBill,
+  getBillDetail,
+  getBillDisplayPaymentStatus,
+} from '@/services/sales';
+import type { BillDetail, PaymentMode } from '@/types/database';
 
 interface BillDetailModalProps {
   billId: string | null;
@@ -34,16 +39,14 @@ interface BillDetailModalProps {
   onCancelled: (billNo: string) => void;
 }
 
-function statusTone(status: PaymentStatus): 'green' | 'orange' | 'red' | 'neutral' {
+function statusTone(status: BillDisplayPaymentStatus): 'green' | 'red' | 'neutral' {
   if (status === 'paid') return 'green';
-  if (status === 'partial') return 'orange';
   if (status === 'unpaid') return 'red';
   return 'neutral';
 }
 
-function statusLabel(status: PaymentStatus): string {
+function statusLabel(status: BillDisplayPaymentStatus): string {
   if (status === 'paid') return 'Paid';
-  if (status === 'partial') return 'Partial';
   if (status === 'unpaid') return 'Unpaid';
   return 'Cancelled';
 }
@@ -179,8 +182,8 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
           {/* Bill Header Totals */}
           <div className="rounded-xl bg-cream-100 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge tone={statusTone(detail.bill.payment_status)}>
-                {statusLabel(detail.bill.payment_status)}
+              <Badge tone={statusTone(getBillDisplayPaymentStatus(detail.bill))}>
+                {statusLabel(getBillDisplayPaymentStatus(detail.bill))}
               </Badge>
               <div className="flex flex-wrap items-center gap-2">
                 <Button

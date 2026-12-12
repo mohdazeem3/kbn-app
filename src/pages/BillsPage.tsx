@@ -14,24 +14,27 @@ import {
 import { BillDetailModal } from '@/components/sales/BillDetailModal';
 import { PrintableBillModal } from '@/components/sales/PrintableBillModal';
 import { formatDisplayDate } from '@/services/inventory';
-import { listBills } from '@/services/sales';
+import {
+  type BillDisplayPaymentStatus,
+  type SalesHistoryPaymentFilter,
+  type SalesHistoryStatusFilter,
+  computeSalesHistoryTotals,
+  filterSalesHistoryBills,
+  getBillDisplayPaymentStatus,
+  listBills,
+} from '@/services/sales';
 import { useCacheInvalidation } from '@/services/cache';
-import type { BillBalance, PaymentStatus } from '@/types/database';
+import type { BillBalance } from '@/types/database';
 import type { Page } from './pageTypes';
 
-type PaymentFilter = 'all' | 'paid' | 'partial' | 'unpaid' | 'cancelled';
-type BillStatusFilter = 'active' | 'cancelled' | 'all';
-
-function paymentTone(status: PaymentStatus): 'green' | 'orange' | 'red' | 'neutral' {
+function paymentTone(status: BillDisplayPaymentStatus): 'green' | 'red' | 'neutral' {
   if (status === 'paid') return 'green';
-  if (status === 'partial') return 'orange';
   if (status === 'unpaid') return 'red';
   return 'neutral';
 }
 
-function paymentLabel(status: PaymentStatus): string {
+function paymentLabel(status: BillDisplayPaymentStatus): string {
   if (status === 'paid') return 'Paid';
-  if (status === 'partial') return 'Partial';
   if (status === 'unpaid') return 'Unpaid';
   return 'Cancelled';
 }
@@ -50,8 +53,8 @@ export function BillsPage({
 
   const [query, setQuery] = useState('');
   const [customerFilter, setCustomerFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<BillStatusFilter>('active');
-  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<SalesHistoryStatusFilter>('active');
+  const [paymentFilter, setPaymentFilter] = useState<SalesHistoryPaymentFilter>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -118,47 +121,20 @@ export function BillsPage({
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [bills]);
 
-  const filteredBills = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return bills.filter((b) => {
-      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
-      if (paymentFilter !== 'all' && b.payment_status !== paymentFilter) return false;
-      if (customerFilter === 'cash_customer' && !b.is_cash_customer) return false;
-      if (
-        customerFilter !== 'all' &&
-        customerFilter !== 'cash_customer' &&
-        b.customer_id !== customerFilter
-      ) {
-        return false;
-      }
-      if (dateFrom && b.bill_date < dateFrom) return false;
-      if (dateTo && b.bill_date > dateTo) return false;
-      if (!q) return true;
-      return (
-        b.bill_no.toLowerCase().includes(q) ||
-        b.customer_name_snapshot.toLowerCase().includes(q) ||
-        (b.note ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [bills, statusFilter, paymentFilter, customerFilter, dateFrom, dateTo, query]);
+  const filteredBills = useMemo(
+    () =>
+      filterSalesHistoryBills(bills, {
+        statusFilter,
+        paymentFilter,
+        customerFilter,
+        dateFrom,
+        dateTo,
+        query,
+      }),
+    [bills, statusFilter, paymentFilter, customerFilter, dateFrom, dateTo, query]
+  );
 
-  const totals = useMemo(() => {
-    let activeSales = 0;
-    let activePaid = 0;
-    let activeOutstanding = 0;
-    for (const b of filteredBills) {
-      if (b.status !== 'active') continue;
-      const finalAmt = b.final_total ?? (b.discount ? b.subtotal - b.discount : b.subtotal);
-      activeSales += finalAmt;
-      activePaid += b.amount_paid;
-      activeOutstanding += b.outstanding_amount;
-    }
-    return {
-      activeSales: Math.round(activeSales * 100) / 100,
-      activePaid: Math.round(activePaid * 100) / 100,
-      activeOutstanding: Math.round(activeOutstanding * 100) / 100,
-    };
-  }, [filteredBills]);
+  const totals = useMemo(() => computeSalesHistoryTotals(filteredBills), [filteredBills]);
 
   const clearFilters = () => {
     setQuery('');
@@ -259,7 +235,7 @@ export function BillsPage({
               <div className="grid grid-cols-2 gap-2">
                 <SelectInput
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as BillStatusFilter)}
+                  onChange={(e) => setStatusFilter(e.target.value as SalesHistoryStatusFilter)}
                   aria-label="Filter by bill status"
                 >
                   <option value="active">Active</option>
@@ -268,12 +244,11 @@ export function BillsPage({
                 </SelectInput>
                 <SelectInput
                   value={paymentFilter}
-                  onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
+                  onChange={(e) => setPaymentFilter(e.target.value as SalesHistoryPaymentFilter)}
                   aria-label="Filter by payment status"
                 >
                   <option value="all">All</option>
                   <option value="paid">Paid</option>
-                  <option value="partial">Partial</option>
                   <option value="unpaid">Unpaid</option>
                   <option value="cancelled">Cancelled</option>
                 </SelectInput>
@@ -325,8 +300,8 @@ export function BillsPage({
                         <h2 className="font-display text-xl font-semibold text-leaf-950">
                           {bill.bill_no}
                         </h2>
-                        <Badge tone={paymentTone(bill.payment_status)}>
-                          {paymentLabel(bill.payment_status)}
+                        <Badge tone={paymentTone(getBillDisplayPaymentStatus(bill))}>
+                          {paymentLabel(getBillDisplayPaymentStatus(bill))}
                         </Badge>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-semibold text-leaf-700">

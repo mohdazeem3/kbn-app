@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, MessageCircle } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
-import { formatDisplayDate } from '@/services/inventory';
 import { getBillDetail } from '@/services/sales';
 import { listCustomerBalances } from '@/services/accounts';
 import { WhatsAppShareModal } from '@/components/sales/WhatsAppShareModal';
@@ -9,20 +8,16 @@ import { normalizeIndianMobile } from '@/services/whatsapp';
 import { ThermalPrintBar } from '@/components/common/ThermalPrintBar';
 import { useQzThermalPrinter } from '@/services/qzService';
 import { KBN_LOGO_DATA_URL } from '@/assets/kbnLogoBase64';
-import { downloadBillReceiptPdf } from '@/services/receiptPdfService';
 import {
-  formatQtyWithKg,
-  normalizeInventoryUnit,
-  summarizePackageCounts,
-} from '@/services/unitHelpers';
+  buildPrintedBillViewModel,
+  derivePaymentBreakdown,
+  downloadBillReceiptPdf,
+  formatReceiptMoney,
+  type CustomerBalanceSummary,
+} from '@/services/receiptPdfService';
 import type { BillDetail } from '@/types/database';
 
-export interface CustomerBalanceSummary {
-  openingBalance: number;
-  billAmount: number;
-  paidAmount: number;
-  closingBalance: number;
-}
+export type { CustomerBalanceSummary };
 
 interface PrintableBillModalProps {
   billId: string | null;
@@ -51,6 +46,9 @@ export function PrintableBillModal({
   const [resolvedBalance, setResolvedBalance] = useState<CustomerBalanceSummary | null>(
     balanceSummary
   );
+  const [resolvedPhone, setResolvedPhone] = useState<string | null>(
+    customerPhone?.trim() || null
+  );
   const [showWhatsApp, setShowWhatsApp] = useState(false);
   const autoPrintedBillIdRef = useRef<string | null>(null);
 
@@ -59,68 +57,101 @@ export function PrintableBillModal({
   }, [balanceSummary]);
 
   useEffect(() => {
-    if (initialBillDetail) {
-      setDetail(initialBillDetail);
-      return;
-    }
-    if (!billId) {
+    setResolvedPhone(customerPhone?.trim() || null);
+  }, [customerPhone]);
+
+  useEffect(() => {
+    if (!billId && !initialBillDetail) {
       setDetail(null);
       return;
     }
 
     let isMounted = true;
-    setLoading(true);
+    if (!initialBillDetail && billId) {
+      setLoading(true);
+    } else if (initialBillDetail) {
+      setDetail(initialBillDetail);
+    }
     setError(null);
 
-    async function fetchDetail() {
+    async function fetchDetailAndCustomerMeta() {
       try {
-        const data = await getBillDetail(billId!);
+        const data = initialBillDetail ?? (await getBillDetail(billId!));
         if (!isMounted) return;
         setDetail(data);
 
-        // If balanceSummary was not provided, fetch customer balance to compute ledger summary
-        if (!balanceSummary) {
-          const finalBillAmt = data.bill.final_total ?? (data.bill.subtotal - (data.bill.discount ?? 0));
-          if (data.bill.is_cash_customer || !data.bill.customer_id) {
+        const finalBillAmt =
+          data.bill.final_total ??
+          Math.max(0, Math.round((data.bill.subtotal - (data.bill.discount ?? 0)) * 100) / 100);
+        const needsBalance = !balanceSummary;
+        const needsPhone = !customerPhone?.trim();
+
+        if (data.bill.is_cash_customer || !data.bill.customer_id) {
+          if (needsBalance) {
             setResolvedBalance({
               openingBalance: 0,
               billAmount: finalBillAmt,
               paidAmount: data.bill.amount_paid,
-              closingBalance: 0,
+              closingBalance: Math.max(
+                0,
+                Math.round((finalBillAmt - data.bill.amount_paid) * 100) / 100
+              ),
             });
-          } else {
-            try {
-              const balances = await listCustomerBalances();
-              const custBal = balances.find((b) => b.customer_id === data.bill.customer_id);
-              if (custBal && isMounted) {
-                // The current ledger outstanding balance already includes this active bill (if it's active)
-                // Outstanding before this bill:
+          }
+          return;
+        }
+
+        if (needsBalance || needsPhone) {
+          try {
+            const balances = await listCustomerBalances();
+            const custBal = balances.find((b) => b.customer_id === data.bill.customer_id);
+            if (!isMounted) return;
+
+            if (needsPhone && custBal?.phone?.trim()) {
+              setResolvedPhone(custBal.phone.trim());
+            }
+
+            if (needsBalance) {
+              if (custBal) {
                 const currentOutstanding = custBal.outstanding_balance;
                 const billUnpaid = data.bill.outstanding_amount;
-                const openingBal = Math.max(0, currentOutstanding - billUnpaid);
+                const openingBal = Math.max(
+                  0,
+                  Math.round((currentOutstanding - billUnpaid) * 100) / 100
+                );
                 setResolvedBalance({
                   openingBalance: openingBal,
                   billAmount: finalBillAmt,
                   paidAmount: data.bill.amount_paid,
-                  closingBalance: openingBal + finalBillAmt - data.bill.amount_paid,
+                  closingBalance:
+                    Math.round((openingBal + finalBillAmt - data.bill.amount_paid) * 100) / 100,
                 });
-              }
-            } catch {
-              // Non-critical fallback
-              if (isMounted) {
+              } else {
                 setResolvedBalance({
                   openingBalance: 0,
                   billAmount: finalBillAmt,
                   paidAmount: data.bill.amount_paid,
-                  closingBalance: data.bill.outstanding_amount,
+                  closingBalance:
+                    Math.round((finalBillAmt - data.bill.amount_paid) * 100) / 100,
                 });
               }
+            }
+          } catch {
+            if (isMounted && needsBalance) {
+              setResolvedBalance({
+                openingBalance: 0,
+                billAmount: finalBillAmt,
+                paidAmount: data.bill.amount_paid,
+                closingBalance: Math.round((finalBillAmt - data.bill.amount_paid) * 100) / 100,
+              });
             }
           }
         }
       } catch (err) {
         if (isMounted) {
-          setError(err instanceof Error ? err.message : 'Could not load bill details for printing.');
+          setError(
+            err instanceof Error ? err.message : 'Could not load bill details for printing.'
+          );
         }
       } finally {
         if (isMounted) {
@@ -129,36 +160,28 @@ export function PrintableBillModal({
       }
     }
 
-    void fetchDetail();
+    void fetchDetailAndCustomerMeta();
 
     return () => {
       isMounted = false;
     };
-  }, [billId, initialBillDetail, balanceSummary]);
-
-  // Total boxes and trays separated cleanly (never combine boxes + trays)
-  const { boxes: totalBoxes, trays: totalTrays, trayKg: totalTrayKg } = useMemo(() => {
-    if (!detail) return { boxes: 0, trays: 0, trayKg: 0 };
-    return summarizePackageCounts(detail.items, (item) => item.boxes, (item) => item.unit);
-  }, [detail]);
-  const hasAnyTrays = totalTrays > 0;
+  }, [billId, initialBillDetail, balanceSummary, customerPhone]);
 
   // Payment breakdown (Cash / UPI)
   const paymentBreakdown = useMemo(() => {
     if (!detail) return { cash: 0, upi: 0 };
-    let cash = 0;
-    let upi = 0;
-    for (const pa of detail.paymentAllocations) {
-      if (pa.status === 'active') {
-        if (pa.mode === 'cash') cash += pa.amount;
-        if (pa.mode === 'upi') upi += pa.amount;
-      }
-    }
-    return {
-      cash: Math.round(cash * 100) / 100,
-      upi: Math.round(upi * 100) / 100,
-    };
+    return derivePaymentBreakdown(detail);
   }, [detail]);
+
+  const viewModel = useMemo(() => {
+    if (!detail) return null;
+    return buildPrintedBillViewModel(detail, {
+      balanceSummary: resolvedBalance,
+      paymentBreakdown,
+      customerPhone: resolvedPhone,
+      paymentMode,
+    });
+  }, [detail, resolvedBalance, paymentBreakdown, resolvedPhone, paymentMode]);
 
   // QZ Tray thermal printer hook
   const qz = useQzThermalPrinter({ receiptContainerId: 'printable-thermal-receipt' });
@@ -197,15 +220,6 @@ export function PrintableBillModal({
   if (!billId && !initialBillDetail) return null;
 
   const bill = detail?.bill;
-  const items = detail?.items ?? [];
-
-  // Effective ledger figures
-  const openingBal = resolvedBalance?.openingBalance ?? 0;
-  const billAmt = resolvedBalance?.billAmount ?? (bill ? bill.subtotal : 0);
-  const paidAmt = resolvedBalance?.paidAmount ?? (bill ? bill.amount_paid : 0);
-  const closingBal =
-    resolvedBalance?.closingBalance ??
-    (bill?.is_cash_customer ? 0 : openingBal + billAmt - paidAmt);
 
   return (
     <Modal
@@ -224,7 +238,7 @@ export function PrintableBillModal({
           <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             {error}
           </div>
-        ) : bill ? (
+        ) : bill && viewModel ? (
           <>
             {/* Top Action & Printer Bar */}
             <ThermalPrintBar
@@ -235,6 +249,8 @@ export function PrintableBillModal({
                   downloadBillReceiptPdf(detail, {
                     balanceSummary: resolvedBalance,
                     paymentBreakdown,
+                    customerPhone: resolvedPhone,
+                    paymentMode,
                   });
                 }
               }}
@@ -262,7 +278,7 @@ export function PrintableBillModal({
                   letterSpacing: '-0.02em',
                 }}
               >
-                {/* Shop Header with Official Logo */}
+                {/* Shop Header with Official Circular Logo */}
                 <div className="text-center space-y-1 pb-2">
                   <div className="flex justify-center pb-1">
                     <img
@@ -284,216 +300,154 @@ export function PrintableBillModal({
                     KBN FRUITS
                   </h1>
 
-                  <p className="text-[12px] font-semibold text-black">
+                  <p className="text-[11px] font-semibold text-black">
                     T/B 43, ANNA FRUITS MARKET, KOYAMBEDU, CHENNAI - 600092
                   </p>
-                  <p className="text-[12px] font-semibold text-black">
+                  <p className="text-[11px] font-semibold text-black">
                     Phone: +91-6383842405
                   </p>
                 </div>
 
-                <div className="border-t border-dashed border-stone-800 my-2" />
+                {/* Dynamic Bill Type Banner */}
+                <div className="border-t border-b border-dashed border-stone-800 my-2 py-1 text-center">
+                  <span className="text-xs font-black uppercase tracking-wider text-black">
+                    {viewModel.billTypeLabel}
+                  </span>
+                </div>
 
-                {/* Bill Meta */}
+                {/* Bill Information */}
                 <div className="space-y-0.5 text-[11px] font-semibold text-black">
                   <div className="flex justify-between">
-                    <span className="font-bold">Bill No:</span>
-                    <span className="font-black uppercase">{bill.bill_no}</span>
+                    <span>Bill No:</span>
+                    <span className="font-black uppercase">{viewModel.billNo}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Date:</span>
-                    <span className="font-bold">{formatDisplayDate(bill.bill_date)}</span>
+                    <span className="font-bold">{viewModel.dateText}</span>
                   </div>
+                  {viewModel.timeText && (
+                    <div className="flex justify-between">
+                      <span>Time:</span>
+                      <span className="font-bold">{viewModel.timeText}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span>Customer:</span>
-                    <span className="font-bold truncate max-w-[170px] text-right">
-                      {bill.customer_name_snapshot}
+                    <span className="font-bold max-w-[175px] text-right break-words">
+                      {viewModel.customerName}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Payment Mode:</span>
-                    <span className="font-bold uppercase">
-                      {bill.is_cash_customer ? 'Walk-in Cash' : bill.payment_status}
-                    </span>
-                  </div>
+                  {viewModel.customerPhone && (
+                    <div className="flex justify-between">
+                      <span>Phone:</span>
+                      <span className="font-bold">{viewModel.customerPhone}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-t border-dashed border-stone-800 my-2" />
 
-                {/* Items Table */}
+                {/* 4-Column Items Table */}
                 <table className="w-full text-left text-[11px] border-collapse font-semibold text-black">
                   <thead>
                     <tr className="border-b border-stone-800 font-bold">
-                      <th className="py-1 text-left w-6">#</th>
-                      <th className="py-1 text-left">Item</th>
-                      <th className="py-1 text-center w-12">{hasAnyTrays ? 'Qty' : 'Bx'}</th>
+                      <th className="py-1 text-left">Description</th>
+                      <th className="py-1 text-center w-12">Qty</th>
                       <th className="py-1 text-right w-14">Rate</th>
-                      <th className="py-1 text-right w-14">Total</th>
+                      <th className="py-1 text-right w-16">Amount</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-dotted divide-stone-400">
-                    {items.map((item, idx) => {
-                      const itemUnit = normalizeInventoryUnit(item.unit);
-                      return (
-                        <tr key={item.id} className="align-top">
-                          <td className="py-1 font-bold">{idx + 1}</td>
-                          <td className="py-1 font-bold pr-1">
-                            <div>{item.fruit_name_snapshot}</div>
-                            <div className="text-[10px] font-semibold text-black">
-                              {item.variety_name_snapshot}
-                            </div>
-                          </td>
-                          <td className="py-1 text-center font-black">
-                            {itemUnit === 'tray' ? (
-                              <>
-                                <div>{item.boxes} Tr</div>
-                                <div className="text-[9px] font-bold">({item.boxes * 20}kg)</div>
-                              </>
-                            ) : (
-                              item.boxes
-                            )}
-                          </td>
-                          <td className="py-1 text-right font-bold tabular-nums">
-                            {itemUnit === 'tray' ? `${item.sell_rate}/kg` : item.sell_rate}
-                          </td>
-                          <td className="py-1 text-right font-black tabular-nums">
-                            {item.line_total}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {viewModel.items.map((item) => (
+                      <tr key={item.id} className="align-top">
+                        <td className="py-1 font-bold pr-1">
+                          <div>{item.fruitName}</div>
+                          <div className="text-[10px] font-semibold text-black">
+                            {item.varietyName}
+                          </div>
+                        </td>
+                        <td className="py-1 text-center font-black whitespace-nowrap">
+                          {item.qtyText}
+                        </td>
+                        <td className="py-1 text-right font-bold tabular-nums whitespace-nowrap">
+                          {item.rateText}
+                        </td>
+                        <td className="py-1 text-right font-black tabular-nums whitespace-nowrap">
+                          {item.amountText}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
 
                 <div className="border-t border-dashed border-stone-800 my-2" />
 
-                {/* Subtotals */}
+                {/* Bill Totals */}
                 <div className="space-y-0.5 text-[11px] font-semibold text-black">
-                  {(totalBoxes > 0 || totalTrays === 0) && (
-                    <div className="flex justify-between font-bold">
-                      <span>Total Boxes:</span>
-                      <span className="font-black">
-                        {formatQtyWithKg(totalBoxes, 'box')}
+                  <div className="flex justify-between">
+                    <span>Amount:</span>
+                    <span className="tabular-nums font-bold">
+                      ₹{formatReceiptMoney(viewModel.grossAmount)}
+                    </span>
+                  </div>
+                  {viewModel.hasDiscount && (
+                    <div className="flex justify-between text-black">
+                      <span>Discount:</span>
+                      <span className="tabular-nums font-bold">
+                        −₹{formatReceiptMoney(viewModel.discountAmount)}
                       </span>
                     </div>
                   )}
-                  {totalTrays > 0 && (
-                    <div className="flex justify-between font-bold">
-                      <span>Total Trays:</span>
-                      <span className="font-black">
-                        {totalTrays} {totalTrays === 1 ? 'tray' : 'trays'} ({totalTrayKg} kg)
-                      </span>
-                    </div>
-                  )}
-                  {bill.discount && bill.discount > 0 ? (
-                    <>
-                      <div className="flex justify-between font-bold">
-                        <span>Subtotal:</span>
-                        <span className="tabular-nums font-black">
-                          ₹{bill.subtotal.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between font-bold text-stone-700">
-                        <span>Discount:</span>
-                        <span className="tabular-nums font-black">
-                          −₹{bill.discount.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-xs font-black">
-                        <span>Final Total:</span>
-                        <span className="tabular-nums font-black">
-                          ₹{(bill.final_total ?? (bill.subtotal - bill.discount)).toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="flex justify-between text-xs font-black">
-                      <span>Final Total:</span>
-                      <span className="tabular-nums">
-                        ₹{bill.subtotal.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                  {paymentBreakdown.cash > 0 && (
-                    <div className="flex justify-between font-bold text-black">
-                      <span>• Paid Cash:</span>
-                      <span className="tabular-nums font-black">
-                        ₹{paymentBreakdown.cash.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                  {paymentBreakdown.upi > 0 && (
-                    <div className="flex justify-between font-bold text-black">
-                      <span>• Paid UPI:</span>
-                      <span className="tabular-nums font-black">
-                        ₹{paymentBreakdown.upi.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between font-bold">
-                    <span>Total Paid Now:</span>
+                  <div className="flex justify-between text-xs font-black pt-0.5">
+                    <span>Total:</span>
                     <span className="tabular-nums font-black">
-                      ₹{bill.amount_paid.toLocaleString('en-IN')}
+                      ₹{formatReceiptMoney(viewModel.netAmount)}
                     </span>
                   </div>
                 </div>
 
-                {/* Customer Balance Summary: 4 Mandatory Ledger Fields */}
+                {/* Customer Balance Summary: All 4 Ledger Lines */}
                 <div className="border-t-2 border-stone-800 my-2 pt-1 font-semibold text-black">
                   <p className="text-[10px] font-black uppercase tracking-wider text-center mb-1">
                     CUSTOMER BALANCE SUMMARY
                   </p>
-                  {bill.is_cash_customer ? (
-                    <div className="bg-stone-100 p-1.5 rounded text-[10px] space-y-0.5 text-center text-black">
-                      <p className="font-bold">Walk-in Cash Customer</p>
-                      <p className="font-semibold">Paid in Full • Closing Balance: ₹0.00</p>
+                  <div className="space-y-0.5 text-[11px] font-semibold text-black">
+                    <div className="flex justify-between">
+                      <span>Opening Balance:</span>
+                      <span className="tabular-nums font-bold">
+                        ₹{formatReceiptMoney(viewModel.openingBalance)}
+                      </span>
                     </div>
-                  ) : (
-                    <div className="space-y-0.5 text-[11px] font-semibold text-black">
-                      <div className="flex justify-between">
-                        <span>1. Opening Balance:</span>
-                        <span className="tabular-nums font-bold">
-                          ₹{openingBal.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>2. Bill Amount:</span>
-                        <span className="tabular-nums font-bold">
-                          ₹{billAmt.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>3. Paid Amount:</span>
-                        <span className="tabular-nums font-bold">
-                          ₹{paidAmt.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between border-t border-stone-600 pt-0.5 font-bold text-xs">
-                        <span>4. Closing Balance:</span>
-                        <span className="tabular-nums font-black">
-                          ₹{closingBal.toLocaleString('en-IN')}
-                        </span>
-                      </div>
+                    <div className="flex justify-between">
+                      <span>Bill Amount:</span>
+                      <span className="tabular-nums font-bold">
+                        ₹{formatReceiptMoney(viewModel.billAmount)}
+                      </span>
                     </div>
-                  )}
-                </div>
-
-                {bill.note && (
-                  <div className="border-t border-dotted border-stone-500 my-1.5 pt-1 text-[10px] font-semibold text-black">
-                    <span className="font-bold">Note: </span>
-                    <span>{bill.note}</span>
+                    <div className="flex justify-between">
+                      <span>Paid Amount:</span>
+                      <span className="tabular-nums font-bold">
+                        ₹{formatReceiptMoney(viewModel.paidAmount)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between border-t border-stone-600 pt-0.5 font-bold text-xs">
+                      <span>Closing Balance:</span>
+                      <span className="tabular-nums font-black">
+                        ₹{formatReceiptMoney(viewModel.closingBalance)}
+                      </span>
+                    </div>
                   </div>
-                )}
+                </div>
 
                 <div className="border-t border-dashed border-stone-800 my-2" />
 
                 {/* Footer Notes */}
                 <div className="text-center text-[10px] space-y-0.5 text-black font-semibold">
-                  <p className="font-bold text-black">Thank you for your business!</p>
-
-                  <p className="text-[9px] font-bold text-black pt-1">
-                    KBN FRUITS
+                  <p className="font-black uppercase tracking-wider text-black">
+                    NO RETURN, NO EXCHANGE
                   </p>
+                  <p className="font-bold text-black">Thank you! Visit Again!</p>
+                  <p className="text-[9px] font-bold text-black pt-1">KBN FRUITS</p>
                 </div>
               </div>
             </div>
@@ -501,15 +455,15 @@ export function PrintableBillModal({
         ) : null}
       </div>
 
-      {showWhatsApp && bill && (
+      {showWhatsApp && bill && viewModel && (
         <WhatsAppShareModal
           open={showWhatsApp}
           billId={bill.bill_id}
           initialBillDetail={detail}
-          customerPhone={customerPhone}
-          closingBalance={closingBal}
+          customerPhone={resolvedPhone}
+          closingBalance={viewModel.closingBalance}
           paymentMode={paymentMode}
-          autoOpenWhatsApp={Boolean(customerPhone && normalizeIndianMobile(customerPhone))}
+          autoOpenWhatsApp={Boolean(resolvedPhone && normalizeIndianMobile(resolvedPhone))}
           onClose={() => setShowWhatsApp(false)}
         />
       )}

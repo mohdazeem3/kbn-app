@@ -345,20 +345,92 @@ export function filterCreditBills(
   });
 }
 
+export type BillDisplayPaymentStatus = 'paid' | 'unpaid' | 'cancelled';
+export type SalesHistoryPaymentFilter = 'all' | 'paid' | 'unpaid' | 'cancelled';
+export type SalesHistoryStatusFilter = 'active' | 'cancelled' | 'all';
+
 export type CreditBillStatusFilter = 'all' | 'paid' | 'unpaid';
-export type CreditBillDisplayStatus = 'paid' | 'unpaid' | 'cancelled';
+export type CreditBillDisplayStatus = BillDisplayPaymentStatus;
 
 /**
- * Classifies a bill for the Credit History / Credit Bills view:
+ * Classifies a bill using the strict two-status payment rule:
  * - Cancelled bills remain 'cancelled'
  * - Active bills with outstanding balance > ₹0 show as 'unpaid' (even if partially paid)
  * - Active bills with ₹0 outstanding balance show as 'paid'
  */
+export function getBillDisplayPaymentStatus(
+  bill: Pick<BillBalance, 'status' | 'outstanding_amount'>
+): BillDisplayPaymentStatus {
+  if (bill.status === 'cancelled') return 'cancelled';
+  return Math.round((Number(bill.outstanding_amount) || 0) * 100) > 0 ? 'unpaid' : 'paid';
+}
+
 export function getCreditBillDisplayStatus(
   bill: Pick<BillBalance, 'status' | 'outstanding_amount'>
 ): CreditBillDisplayStatus {
-  if (bill.status === 'cancelled') return 'cancelled';
-  return Math.round((bill.outstanding_amount || 0) * 100) > 0 ? 'unpaid' : 'paid';
+  return getBillDisplayPaymentStatus(bill);
+}
+
+export interface SalesHistoryFilterOptions {
+  statusFilter: SalesHistoryStatusFilter;
+  paymentFilter: SalesHistoryPaymentFilter;
+  customerFilter: string;
+  dateFrom?: string;
+  dateTo?: string;
+  query?: string;
+}
+
+export function filterSalesHistoryBills(
+  bills: BillBalance[],
+  options: SalesHistoryFilterOptions
+): BillBalance[] {
+  const q = (options.query ?? '').trim().toLowerCase();
+  return bills.filter((b) => {
+    if (options.statusFilter !== 'all' && b.status !== options.statusFilter) return false;
+    if (options.paymentFilter !== 'all') {
+      if (getBillDisplayPaymentStatus(b) !== options.paymentFilter) return false;
+    }
+    if (options.customerFilter === 'cash_customer' && !b.is_cash_customer) return false;
+    if (
+      options.customerFilter !== 'all' &&
+      options.customerFilter !== 'cash_customer' &&
+      b.customer_id !== options.customerFilter
+    ) {
+      return false;
+    }
+    if (options.dateFrom && b.bill_date < options.dateFrom) return false;
+    if (options.dateTo && b.bill_date > options.dateTo) return false;
+    if (!q) return true;
+    return (
+      b.bill_no.toLowerCase().includes(q) ||
+      b.customer_name_snapshot.toLowerCase().includes(q) ||
+      (b.note ?? '').toLowerCase().includes(q)
+    );
+  });
+}
+
+export interface SalesHistoryTotals {
+  activeSales: number;
+  activePaid: number;
+  activeOutstanding: number;
+}
+
+export function computeSalesHistoryTotals(bills: BillBalance[]): SalesHistoryTotals {
+  let activeSales = 0;
+  let activePaid = 0;
+  let activeOutstanding = 0;
+  for (const b of bills) {
+    if (b.status !== 'active') continue;
+    const finalAmt = b.final_total ?? (b.discount ? b.subtotal - b.discount : b.subtotal);
+    activeSales += finalAmt;
+    activePaid += b.amount_paid;
+    activeOutstanding += b.outstanding_amount;
+  }
+  return {
+    activeSales: Math.round(activeSales * 100) / 100,
+    activePaid: Math.round(activePaid * 100) / 100,
+    activeOutstanding: Math.round(activeOutstanding * 100) / 100,
+  };
 }
 
 export interface CreditBillsFilterOptions {
