@@ -7,7 +7,6 @@ import { WhatsAppShareModal } from '@/components/sales/WhatsAppShareModal';
 import { normalizeIndianMobile } from '@/services/whatsapp';
 import { ThermalPrintBar } from '@/components/common/ThermalPrintBar';
 import { useQzThermalPrinter } from '@/services/qzService';
-import { KBN_LOGO_DATA_URL } from '@/assets/kbnLogoBase64';
 import {
   buildPrintedBillViewModel,
   derivePaymentBreakdown,
@@ -272,74 +271,61 @@ export function PrintableBillModal({
             <div className="flex justify-center bg-stone-200/60 p-4 sm:p-6 rounded-2xl overflow-x-auto">
               <div
                 id="printable-thermal-receipt"
-                className="w-full max-w-[320px] bg-white p-5 shadow-md border border-stone-300 font-mono text-xs leading-relaxed text-black"
+                className="kbn-bill-receipt w-full max-w-[320px] bg-white p-4 shadow-md border border-stone-300 font-sans text-[12.5px] leading-snug text-black"
                 style={{
-                  fontFamily: 'Consolas, "Segoe UI Mono", "Courier New", Courier, monospace',
-                  letterSpacing: '-0.02em',
+                  fontFamily: '"Plus Jakarta Sans", "Segoe UI", Arial, Helvetica, sans-serif',
                 }}
               >
-                {/* Shop Header with Official Circular Logo */}
-                <div className="text-center space-y-1 pb-2">
-                  <div className="flex justify-center pb-1">
-                    <img
-                      src={KBN_LOGO_DATA_URL}
-                      alt="KBN Fruits & Traders Logo"
-                      className="h-20 w-20 object-contain rounded-full shadow-sm"
-                      style={{
-                        display: 'block',
-                        margin: '0 auto',
-                        maxWidth: '80px',
-                        maxHeight: '80px',
-                        aspectRatio: '1 / 1',
-                        objectFit: 'contain',
-                      }}
-                    />
+                {/* Shop Header (Standalone KBN heading + KBN FRUITS, no logo, no GST) */}
+                <div className="text-center space-y-0.5 pb-1.5">
+                  <div className="text-[22px] leading-tight font-black uppercase tracking-widest text-black">
+                    KBN
                   </div>
 
-                  <h1 className="text-2xl font-black uppercase tracking-wider text-black">
+                  <h1 className="text-[15px] leading-tight font-black uppercase tracking-wider text-black">
                     KBN FRUITS
                   </h1>
 
-                  <p className="text-[11px] font-semibold text-black">
+                  <p className="text-[11px] italic font-normal leading-snug text-black pt-0.5">
                     T/B 43, ANNA FRUITS MARKET, KOYAMBEDU, CHENNAI - 600092
                   </p>
-                  <p className="text-[11px] font-semibold text-black">
+                  <p className="text-[12px] font-bold text-black">
                     Phone: +91-6383842405
                   </p>
                 </div>
 
                 {/* Dynamic Bill Type Banner */}
-                <div className="border-t border-b border-dashed border-stone-800 my-2 py-1 text-center">
-                  <span className="text-xs font-black uppercase tracking-wider text-black">
+                <div className="border-t border-b border-dashed border-stone-800 my-1.5 py-1 text-center">
+                  <span className="text-[13px] font-black uppercase tracking-wider text-black">
                     {viewModel.billTypeLabel}
                   </span>
                 </div>
 
                 {/* Bill Information */}
-                <div className="space-y-0.5 text-[11px] font-semibold text-black">
+                <div className="space-y-1 text-[12.5px] leading-snug text-black">
                   <div className="flex justify-between">
-                    <span>Bill No:</span>
+                    <span className="font-bold">Bill No:</span>
                     <span className="font-black uppercase">{viewModel.billNo}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Date:</span>
+                    <span className="font-medium">Date:</span>
                     <span className="font-bold">{viewModel.dateText}</span>
                   </div>
                   {viewModel.timeText && (
                     <div className="flex justify-between">
-                      <span>Time:</span>
+                      <span className="font-medium">Time:</span>
                       <span className="font-bold">{viewModel.timeText}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>Customer:</span>
-                    <span className="font-bold max-w-[175px] text-right break-words">
+                    <span className="font-bold">Customer:</span>
+                    <span className="font-black max-w-[175px] text-right break-words">
                       {viewModel.customerName}
                     </span>
                   </div>
                   {viewModel.customerPhone && (
                     <div className="flex justify-between">
-                      <span>Phone:</span>
+                      <span className="font-medium">Phone:</span>
                       <span className="font-bold">{viewModel.customerPhone}</span>
                     </div>
                   )}
@@ -348,9 +334,9 @@ export function PrintableBillModal({
                 <div className="border-t border-dashed border-stone-800 my-2" />
 
                 {/* 4-Column Items Table */}
-                <table className="w-full text-left text-[11px] border-collapse font-semibold text-black">
+                <table className="w-full text-left text-[12.5px] leading-snug border-collapse text-black">
                   <thead>
-                    <tr className="border-b border-stone-800 font-bold">
+                    <tr className="border-b-2 border-stone-800 text-[12px] font-black">
                       <th className="py-1 text-left">Description</th>
                       <th className="py-1 text-center w-12">Qty</th>
                       <th className="py-1 text-right w-14">Rate</th>
@@ -360,19 +346,19 @@ export function PrintableBillModal({
                   <tbody className="divide-y divide-dotted divide-stone-400">
                     {viewModel.items.map((item) => (
                       <tr key={item.id} className="align-top">
-                        <td className="py-1 font-bold pr-1">
-                          <div>{item.fruitName}</div>
-                          <div className="text-[10px] font-semibold text-black">
+                        <td className="py-1 pr-1">
+                          <div className="text-[13px] font-bold leading-snug">{item.fruitName}</div>
+                          <div className="text-[11.5px] font-semibold text-black leading-snug">
                             {item.varietyName}
                           </div>
                         </td>
-                        <td className="py-1 text-center font-black whitespace-nowrap">
+                        <td className="py-1 text-center text-[13px] font-black whitespace-nowrap">
                           {item.qtyText}
                         </td>
-                        <td className="py-1 text-right font-bold tabular-nums whitespace-nowrap">
+                        <td className="py-1 text-right text-[12.5px] font-bold tabular-nums whitespace-nowrap">
                           {item.rateText}
                         </td>
-                        <td className="py-1 text-right font-black tabular-nums whitespace-nowrap">
+                        <td className="py-1 text-right text-[13px] font-black tabular-nums whitespace-nowrap">
                           {item.amountText}
                         </td>
                       </tr>
@@ -383,22 +369,22 @@ export function PrintableBillModal({
                 <div className="border-t border-dashed border-stone-800 my-2" />
 
                 {/* Bill Totals */}
-                <div className="space-y-0.5 text-[11px] font-semibold text-black">
+                <div className="space-y-1 text-[13px] leading-snug text-black">
                   <div className="flex justify-between">
-                    <span>Amount:</span>
+                    <span className="font-bold">Amount:</span>
                     <span className="tabular-nums font-bold">
                       ₹{formatReceiptMoney(viewModel.grossAmount)}
                     </span>
                   </div>
                   {viewModel.hasDiscount && (
                     <div className="flex justify-between text-black">
-                      <span>Discount:</span>
+                      <span className="font-bold">Discount:</span>
                       <span className="tabular-nums font-bold">
                         −₹{formatReceiptMoney(viewModel.discountAmount)}
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between text-xs font-black pt-0.5">
+                  <div className="flex justify-between text-[14.5px] font-black pt-0.5">
                     <span>Total:</span>
                     <span className="tabular-nums font-black">
                       ₹{formatReceiptMoney(viewModel.netAmount)}
@@ -407,30 +393,30 @@ export function PrintableBillModal({
                 </div>
 
                 {/* Customer Balance Summary: All 4 Ledger Lines */}
-                <div className="border-t-2 border-stone-800 my-2 pt-1 font-semibold text-black">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-center mb-1">
+                <div className="border-t-2 border-stone-800 my-2 pt-1.5 text-black">
+                  <p className="text-[11.5px] font-black uppercase tracking-wider text-center mb-1">
                     CUSTOMER BALANCE SUMMARY
                   </p>
-                  <div className="space-y-0.5 text-[11px] font-semibold text-black">
+                  <div className="space-y-1 text-[12.5px] leading-snug text-black">
                     <div className="flex justify-between">
-                      <span>Opening Balance:</span>
+                      <span className="font-bold">Opening Balance:</span>
                       <span className="tabular-nums font-bold">
                         ₹{formatReceiptMoney(viewModel.openingBalance)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Bill Amount:</span>
+                      <span className="font-bold">Bill Amount:</span>
                       <span className="tabular-nums font-bold">
                         ₹{formatReceiptMoney(viewModel.billAmount)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Paid Amount:</span>
+                      <span className="font-bold">Paid Amount:</span>
                       <span className="tabular-nums font-bold">
                         ₹{formatReceiptMoney(viewModel.paidAmount)}
                       </span>
                     </div>
-                    <div className="flex justify-between border-t border-stone-600 pt-0.5 font-bold text-xs">
+                    <div className="flex justify-between border-t border-stone-600 pt-1 text-[13.5px] font-black">
                       <span>Closing Balance:</span>
                       <span className="tabular-nums font-black">
                         ₹{formatReceiptMoney(viewModel.closingBalance)}
@@ -439,15 +425,19 @@ export function PrintableBillModal({
                   </div>
                 </div>
 
-                <div className="border-t border-dashed border-stone-800 my-2" />
+                <div className="border-t border-dashed border-stone-800 my-1.5" />
 
                 {/* Footer Notes */}
-                <div className="text-center text-[10px] space-y-0.5 text-black font-semibold">
-                  <p className="font-black uppercase tracking-wider text-black">
+                <div className="text-center space-y-0.5 text-black">
+                  <p className="text-[11.5px] font-black uppercase tracking-wider text-black">
                     NO RETURN, NO EXCHANGE
                   </p>
-                  <p className="font-bold text-black">Thank you! Visit Again!</p>
-                  <p className="text-[9px] font-bold text-black pt-1">KBN FRUITS</p>
+                  <p className="text-[12px] italic font-medium text-black">
+                    Thank you! Visit Again!
+                  </p>
+                  <p className="text-[11px] font-black uppercase tracking-wider text-black pt-0.5">
+                    KBN FRUITS
+                  </p>
                 </div>
               </div>
             </div>

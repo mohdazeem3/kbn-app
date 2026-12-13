@@ -1,6 +1,5 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { KBN_LOGO_DATA_URL } from '@/assets/kbnLogoBase64';
 import { formatDisplayDate } from '@/services/inventory';
 import { normalizeInventoryUnit, summarizePackageCounts } from '@/services/unitHelpers';
 import type { BillDetail } from '@/types/database';
@@ -258,124 +257,101 @@ export function buildPrintedBillViewModel(
   };
 }
 
-/**
- * Generates an 80mm thermal receipt PDF visually matching the redesigned
- * PrintableBillModal HTML/QZ thermal receipt.
- */
-export function generateBillReceiptPdf(
-  detail: BillDetail,
-  options?: ReceiptPdfOptions
-): jsPDF {
-  const vm = buildPrintedBillViewModel(detail, options);
-
-  // Dynamic receipt height based on content length
-  const metaExtra = (vm.timeText ? 4 : 0) + (vm.customerPhone ? 4 : 0);
-  const itemsHeight = Math.max(vm.items.length * 8.5, 14);
-  const discountHeight = vm.hasDiscount ? 4 : 0;
-  const baseHeight = 108;
-  const calculatedHeight = Math.max(
-    145,
-    baseHeight + metaExtra + itemsHeight + discountHeight
-  );
-
+function renderBillReceiptPdfContent(
+  doc: jsPDF,
+  vm: PrintedBillViewModel
+): number {
   const pageWidth = 80; // Standard 80mm receipt roll width
   const marginX = 4.5;
   const printableWidth = pageWidth - marginX * 2; // 71mm
-
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: [pageWidth, calculatedHeight],
-  });
-
   const centerX = pageWidth / 2;
   const rightX = pageWidth - marginX;
 
-  // 1. Official Circular Logo (Centered at top, 20mm x 20mm)
-  const logoSize = 20;
-  const logoX = (pageWidth - logoSize) / 2;
-  const logoY = 5;
-  try {
-    doc.addImage(KBN_LOGO_DATA_URL, 'JPEG', logoX, logoY, logoSize, logoSize);
-  } catch (err) {
-    console.warn('Could not add logo to receipt PDF:', err);
-  }
-
-  // 2. Shop Header (No GST details)
-  let currentY = logoY + logoSize + 4;
+  // 1. Shop Header (No logo, no GST details)
+  let currentY = 8;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13.5);
+  doc.setFontSize(17);
   doc.setTextColor(0, 0, 0);
+  doc.text('KBN', centerX, currentY, { align: 'center' });
+
+  currentY += 5.2;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
   doc.text('KBN FRUITS', centerX, currentY, { align: 'center' });
 
-  currentY += 4;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.text('T/B 43, ANNA FRUITS MARKET, KOYAMBEDU, CHENNAI - 600092', centerX, currentY, {
-    align: 'center',
-  });
-
-  currentY += 3.5;
-  doc.text('Phone: +91-6383842405', centerX, currentY, { align: 'center' });
-
-  // Dashed Divider + Dynamic Bill Type Banner
-  currentY += 3;
-  doc.setLineDashPattern([1, 1], 0);
-  doc.setLineWidth(0.25);
-  doc.line(marginX, currentY, rightX, currentY);
+  currentY += 4.2;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.2);
+  const addrLines = doc.splitTextToSize(
+    'T/B 43, ANNA FRUITS MARKET, KOYAMBEDU, CHENNAI - 600092',
+    printableWidth
+  ) as string[];
+  doc.text(addrLines, centerX, currentY, { align: 'center' });
+  if (addrLines.length > 1) {
+    currentY += (addrLines.length - 1) * 3.2;
+  }
 
   currentY += 4;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text(vm.billTypeLabel, centerX, currentY, { align: 'center' });
+  doc.text('Phone: +91-6383842405', centerX, currentY, { align: 'center' });
 
-  currentY += 2.5;
+  // Dashed Divider + Dynamic Bill Type Banner
+  currentY += 3.2;
+  doc.setLineDashPattern([1, 1], 0);
+  doc.setLineWidth(0.25);
   doc.line(marginX, currentY, rightX, currentY);
 
-  // 3. Bill Information
-  currentY += 4;
-  doc.setFontSize(7);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Bill No:', marginX, currentY);
+  currentY += 4.5;
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(vm.billTypeLabel, centerX, currentY, { align: 'center' });
+
+  currentY += 2.8;
+  doc.line(marginX, currentY, rightX, currentY);
+
+  // 2. Bill Information
+  currentY += 4.5;
+  doc.setFontSize(8.2);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Bill No:', marginX, currentY);
   doc.text(vm.billNo, rightX, currentY, { align: 'right' });
 
-  currentY += 3.8;
+  currentY += 4.2;
   doc.setFont('helvetica', 'normal');
   doc.text('Date:', marginX, currentY);
   doc.setFont('helvetica', 'bold');
   doc.text(vm.dateText, rightX, currentY, { align: 'right' });
 
   if (vm.timeText) {
-    currentY += 3.8;
+    currentY += 4.2;
     doc.setFont('helvetica', 'normal');
     doc.text('Time:', marginX, currentY);
     doc.setFont('helvetica', 'bold');
     doc.text(vm.timeText, rightX, currentY, { align: 'right' });
   }
 
-  currentY += 3.8;
-  doc.setFont('helvetica', 'normal');
-  doc.text('Customer:', marginX, currentY);
+  currentY += 4.2;
   doc.setFont('helvetica', 'bold');
-  const custLines = doc.splitTextToSize(vm.customerName, printableWidth - 16) as string[];
+  doc.text('Customer:', marginX, currentY);
+  const custLines = doc.splitTextToSize(vm.customerName, printableWidth - 18) as string[];
   doc.text(custLines, rightX, currentY, { align: 'right' });
   if (custLines.length > 1) {
-    currentY += (custLines.length - 1) * 3.2;
+    currentY += (custLines.length - 1) * 3.6;
   }
 
   if (vm.customerPhone) {
-    currentY += 3.8;
+    currentY += 4.2;
     doc.setFont('helvetica', 'normal');
     doc.text('Phone:', marginX, currentY);
     doc.setFont('helvetica', 'bold');
     doc.text(vm.customerPhone, rightX, currentY, { align: 'right' });
   }
 
-  currentY += 2.5;
+  currentY += 2.8;
   doc.line(marginX, currentY, rightX, currentY);
 
-  // 4. Items Table (4 Columns: Description | Qty | Rate | Amount)
+  // 3. Items Table (4 Columns: Description | Qty | Rate | Amount)
   const tableRows = vm.items.map((item) => [
     `${item.fruitName}\n${item.varietyName}`,
     item.qtyText,
@@ -392,111 +368,140 @@ export function generateBillReceiptPdf(
     theme: 'plain',
     styles: {
       font: 'helvetica',
-      fontSize: 6.5,
+      fontSize: 8,
+      fontStyle: 'bold',
       textColor: [0, 0, 0],
-      cellPadding: { top: 1.2, right: 0.8, bottom: 1.2, left: 0.8 },
+      cellPadding: { top: 1.4, right: 0.7, bottom: 1.4, left: 0.7 },
       overflow: 'linebreak',
     },
     headStyles: {
       fontStyle: 'bold',
-      fontSize: 6.8,
-      lineWidth: { bottom: 0.3 },
+      fontSize: 8.2,
+      lineWidth: { bottom: 0.35 },
       lineColor: [0, 0, 0],
     },
     columnStyles: {
-      0: { cellWidth: 29, halign: 'left' },
-      1: { cellWidth: 12, halign: 'center', fontStyle: 'bold' },
-      2: { cellWidth: 14, halign: 'right' },
-      3: { cellWidth: 16, halign: 'right', fontStyle: 'bold' },
+      0: { cellWidth: 28.5, halign: 'left' },
+      1: { cellWidth: 12, halign: 'center' },
+      2: { cellWidth: 14.5, halign: 'right' },
+      3: { cellWidth: 16, halign: 'right' },
     },
   });
 
   const lastTable = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable;
-  currentY = (lastTable ? lastTable.finalY : currentY + itemsHeight) + 2;
+  currentY = (lastTable ? lastTable.finalY : currentY + 16) + 2.2;
 
   doc.setLineDashPattern([1, 1], 0);
   doc.setLineWidth(0.25);
   doc.line(marginX, currentY, rightX, currentY);
 
-  // 5. Bill Totals (Amount, Discount if applicable, Total)
-  currentY += 4;
-  doc.setFontSize(7);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Amount:', marginX, currentY);
+  // 4. Bill Totals (Amount, Discount if applicable, Total)
+  currentY += 4.5;
+  doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
+  doc.text('Amount:', marginX, currentY);
   doc.text(`Rs. ${formatReceiptMoney(vm.grossAmount)}`, rightX, currentY, { align: 'right' });
 
   if (vm.hasDiscount) {
-    currentY += 3.8;
-    doc.setFont('helvetica', 'normal');
-    doc.text('Discount:', marginX, currentY);
+    currentY += 4.3;
+    doc.setFontSize(8.2);
     doc.setFont('helvetica', 'bold');
+    doc.text('Discount:', marginX, currentY);
     doc.text(`-Rs. ${formatReceiptMoney(vm.discountAmount)}`, rightX, currentY, { align: 'right' });
   }
 
-  currentY += 4.2;
-  doc.setFontSize(8);
+  currentY += 4.8;
+  doc.setFontSize(10);
   doc.setFont('helvetica', 'bold');
   doc.text('Total:', marginX, currentY);
   doc.text(`Rs. ${formatReceiptMoney(vm.netAmount)}`, rightX, currentY, { align: 'right' });
 
-  // 6. Customer Balance Summary (4 Mandatory Ledger Lines)
-  currentY += 3;
+  // 5. Customer Balance Summary (4 Mandatory Ledger Lines)
+  currentY += 3.2;
   doc.setLineDashPattern([], 0);
   doc.setLineWidth(0.4);
   doc.line(marginX, currentY, rightX, currentY);
 
-  currentY += 3.8;
-  doc.setFontSize(6.8);
+  currentY += 4.2;
+  doc.setFontSize(8.2);
   doc.setFont('helvetica', 'bold');
   doc.text('CUSTOMER BALANCE SUMMARY', centerX, currentY, { align: 'center' });
 
-  currentY += 3.8;
-  doc.setFontSize(7);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Opening Balance:', marginX, currentY);
+  currentY += 4.3;
+  doc.setFontSize(8.2);
   doc.setFont('helvetica', 'bold');
+  doc.text('Opening Balance:', marginX, currentY);
   doc.text(`Rs. ${formatReceiptMoney(vm.openingBalance)}`, rightX, currentY, { align: 'right' });
 
-  currentY += 3.8;
-  doc.setFont('helvetica', 'normal');
+  currentY += 4.2;
   doc.text('Bill Amount:', marginX, currentY);
-  doc.setFont('helvetica', 'bold');
   doc.text(`Rs. ${formatReceiptMoney(vm.billAmount)}`, rightX, currentY, { align: 'right' });
 
-  currentY += 3.8;
-  doc.setFont('helvetica', 'normal');
+  currentY += 4.2;
   doc.text('Paid Amount:', marginX, currentY);
-  doc.setFont('helvetica', 'bold');
   doc.text(`Rs. ${formatReceiptMoney(vm.paidAmount)}`, rightX, currentY, { align: 'right' });
 
-  currentY += 2;
-  doc.setLineWidth(0.2);
+  currentY += 2.2;
+  doc.setLineWidth(0.25);
   doc.line(marginX, currentY, rightX, currentY);
 
-  currentY += 3.8;
-  doc.setFontSize(7.5);
+  currentY += 4.3;
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'bold');
   doc.text('Closing Balance:', marginX, currentY);
   doc.text(`Rs. ${formatReceiptMoney(vm.closingBalance)}`, rightX, currentY, { align: 'right' });
 
-  // 7. Footer (policy and sign-off)
+  // 6. Footer (policy and sign-off)
   currentY += 3.5;
   doc.setLineDashPattern([1, 1], 0);
   doc.setLineWidth(0.25);
   doc.line(marginX, currentY, rightX, currentY);
 
-  currentY += 4;
-  doc.setFontSize(6.8);
+  currentY += 4.3;
+  doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
   doc.text('NO RETURN, NO EXCHANGE', centerX, currentY, { align: 'center' });
 
-  currentY += 3.5;
-  doc.setFont('helvetica', 'bold');
+  currentY += 4;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.2);
   doc.text('Thank you! Visit Again!', centerX, currentY, { align: 'center' });
 
-  currentY += 3.2;
+  currentY += 3.8;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
   doc.text('KBN FRUITS', centerX, currentY, { align: 'center' });
+
+  return currentY;
+}
+
+/**
+ * Generates an 80mm thermal receipt PDF visually matching the redesigned
+ * PrintableBillModal HTML/QZ thermal receipt with compact dynamic height.
+ */
+export function generateBillReceiptPdf(
+  detail: BillDetail,
+  options?: ReceiptPdfOptions
+): jsPDF {
+  const vm = buildPrintedBillViewModel(detail, options);
+  const pageWidth = 80; // Standard 80mm receipt roll width
+
+  // Two-pass exact height measurement avoids bottom clipping and trailing blank space
+  const estimateHeight = Math.max(220, 110 + vm.items.length * 14);
+  const measureDoc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: [pageWidth, estimateHeight],
+  });
+  const endY = renderBillReceiptPdfContent(measureDoc, vm);
+  const exactHeight = Math.max(85, Math.ceil(endY + 5));
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: [pageWidth, exactHeight],
+  });
+  renderBillReceiptPdfContent(doc, vm);
 
   return doc;
 }

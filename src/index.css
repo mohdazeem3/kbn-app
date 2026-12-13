@@ -132,6 +132,15 @@
     break-after: avoid !important;
   }
 
+  #printable-thermal-receipt.kbn-bill-receipt {
+    padding: 2mm 1.5mm 6mm 2.5mm !important;
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, Helvetica, sans-serif !important;
+    font-size: 12.5px !important;
+    font-weight: 500 !important;
+    line-height: 1.35 !important;
+    letter-spacing: 0 !important;
+  }
+
   #printable-thermal-receipt table {
     width: 100% !important;
     border-collapse: collapse !important;
@@ -144,6 +153,7 @@
 
   /* High contrast pure black for thermal head reproduction */
   #printable-thermal-receipt .border-stone-800,
+  #printable-thermal-receipt .border-stone-600,
   #printable-thermal-receipt .border-stone-500,
   #printable-thermal-receipt .border-stone-400,
   #printable-thermal-receipt .border-stone-300 {

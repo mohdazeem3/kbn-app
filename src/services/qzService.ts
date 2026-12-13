@@ -254,6 +254,14 @@ export function buildThermalReceiptHtml(receiptContentHtml: string): string {
       font-weight: 600 !important;
       line-height: 1.35 !important;
     }
+    #printable-thermal-receipt.kbn-bill-receipt {
+      padding: 2mm 1.5mm 6mm 2.5mm !important;
+      font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, Helvetica, sans-serif !important;
+      font-size: 12.5px !important;
+      font-weight: 500 !important;
+      line-height: 1.35 !important;
+      letter-spacing: 0 !important;
+    }
     #printable-thermal-receipt,
     #printable-thermal-receipt * {
       color: #000000 !important;
@@ -272,6 +280,7 @@ export function buildThermalReceiptHtml(receiptContentHtml: string): string {
       print-color-adjust: exact !important;
     }
     #printable-thermal-receipt .border-stone-800,
+    #printable-thermal-receipt .border-stone-600,
     #printable-thermal-receipt .border-stone-500,
     #printable-thermal-receipt .border-stone-400,
     #printable-thermal-receipt .border-stone-300 {
@@ -291,13 +300,37 @@ export function buildThermalReceiptHtml(receiptContentHtml: string): string {
       padding: 2.5px 0 !important;
       font-weight: 600 !important;
     }
+    tbody.divide-y > tr + tr > td {
+      border-top: 1px dotted #000000 !important;
+    }
     .text-center { text-align: center; }
     .text-right { text-align: right; }
     .text-left { text-align: left; }
-    .font-medium { font-weight: 600 !important; }
-    .font-semibold { font-weight: 700 !important; }
-    .font-bold { font-weight: 800 !important; }
-    .font-black { font-weight: 900 !important; }
+    .italic { font-style: italic !important; }
+    .font-sans { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, Helvetica, sans-serif !important; }
+    .leading-tight { line-height: 1.2 !important; }
+    .leading-snug { line-height: 1.32 !important; }
+    .text-2xl { font-size: 20px !important; line-height: 1.15 !important; }
+    .text-xs { font-size: 12px !important; }
+    .text-\\[22px\\] { font-size: 22px !important; line-height: 1.15 !important; }
+    .text-\\[15px\\] { font-size: 15px !important; line-height: 1.2 !important; }
+    .text-\\[14\\.5px\\] { font-size: 14.5px !important; }
+    .text-\\[13\\.5px\\] { font-size: 13.5px !important; }
+    .text-\\[13px\\] { font-size: 13px !important; }
+    .text-\\[12\\.5px\\] { font-size: 12.5px !important; }
+    .text-\\[12px\\] { font-size: 12px !important; }
+    .text-\\[11\\.5px\\] { font-size: 11.5px !important; }
+    .text-\\[11px\\] { font-size: 11px !important; }
+    .text-\\[10px\\] { font-size: 10px !important; }
+    .text-\\[9px\\] { font-size: 9px !important; }
+    .tracking-wider { letter-spacing: 0.04em !important; }
+    .tracking-widest { letter-spacing: 0.08em !important; }
+    .font-normal { font-weight: 400 !important; }
+    .font-medium { font-weight: 500 !important; }
+    .font-semibold { font-weight: 600 !important; }
+    .font-bold { font-weight: 700 !important; }
+    .font-black { font-weight: 800 !important; }
+    .border-b-2 { border-bottom: 2px solid #000000 !important; }
     .uppercase { text-transform: uppercase; }
     .border-t { border-top: 1.5px solid #000000 !important; }
     .border-t-2 { border-top: 2px solid #000000 !important; }
@@ -308,17 +341,28 @@ export function buildThermalReceiptHtml(receiptContentHtml: string): string {
     .flex { display: flex; }
     .justify-between { justify-content: space-between; }
     .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .whitespace-nowrap { white-space: nowrap; }
+    .break-words { word-break: break-word; overflow-wrap: anywhere; }
     .align-top { vertical-align: top; }
     .space-y-0\\.5 > * + * { margin-top: 2px; }
+    .space-y-1 > * + * { margin-top: 4px; }
     .my-1\\.5 { margin-top: 6px; margin-bottom: 6px; }
     .my-2 { margin-top: 8px; margin-bottom: 8px; }
+    .mb-1 { margin-bottom: 4px; }
+    .py-1 { padding-top: 4px; padding-bottom: 4px; }
     .pt-0\\.5 { padding-top: 2px; }
     .pt-1 { padding-top: 4px; }
+    .pt-1\\.5 { padding-top: 6px; }
+    .pb-1 { padding-bottom: 4px; }
+    .pb-1\\.5 { padding-bottom: 6px; }
     .pb-2 { padding-bottom: 8px; }
+    .pr-1 { padding-right: 4px; }
     .w-6 { width: 1.5rem; }
     .w-10 { width: 2.5rem; }
     .w-12 { width: 3rem; }
     .w-14 { width: 3.5rem; }
+    .w-16 { width: 4rem; }
+    .max-w-\\[175px\\] { max-width: 175px; }
   </style>
 </head>
 <body>

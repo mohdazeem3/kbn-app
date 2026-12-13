@@ -104,7 +104,6 @@ exports.Button = ({ children, ...props }) => React.createElement('button', props
 const receiptPdfService = await loadTsModule('src/services/receiptPdfService.ts', 'receiptPdfService');
 const qzService = await loadTsModule('src/services/qzService.ts', 'qzService');
 const whatsapp = await loadTsModule('src/services/whatsapp.ts', 'whatsapp');
-const { KBN_LOGO_DATA_URL } = await loadTsModule('src/assets/kbnLogoBase64.ts', 'kbnLogoBase64');
 const { PrintableBillModal } = await loadTsModule(
   'src/components/sales/PrintableBillModal.tsx',
   'PrintableBillModal',
@@ -312,13 +311,18 @@ test('Box-only bill renders header logo, 4 columns, totals, balance summary, foo
     })
   );
 
-  // Header & exact logo
-  assert.ok(html.includes(KBN_LOGO_DATA_URL));
-  const visibleHtml = html.replaceAll(KBN_LOGO_DATA_URL, '[LOGO]');
-  assert.ok(visibleHtml.includes('KBN FRUITS'));
-  assert.ok(visibleHtml.includes('T/B 43, ANNA FRUITS MARKET, KOYAMBEDU, CHENNAI - 600092'));
-  assert.ok(visibleHtml.includes('Phone: +91-6383842405'));
-  assert.ok(!/GST/i.test(visibleHtml));
+  // Header: Logo removed, standalone KBN heading above KBN FRUITS, clean font, no GST
+  assert.ok(!html.includes('<img'));
+  assert.ok(!html.includes('data:image/jpeg'));
+  assert.ok(html.includes('kbn-bill-receipt'));
+  assert.ok(html.includes('>KBN<'));
+  assert.ok(html.includes('>KBN FRUITS<'));
+  assert.ok(html.indexOf('>KBN<') < html.indexOf('>KBN FRUITS<'));
+  assert.ok(html.includes('T/B 43, ANNA FRUITS MARKET, KOYAMBEDU, CHENNAI - 600092'));
+  assert.ok(html.includes('Phone: +91-6383842405'));
+  assert.ok(!/GST/i.test(html));
+  // Italic used sparingly ONLY on decorative address and thank-you message (only 2 italic elements)
+  assert.equal((html.match(/\bitalic\b/g) ?? []).length, 2);
 
   // Metadata & dynamic type
   assert.ok(html.includes('CASH BILL'));
@@ -364,7 +368,8 @@ test('Box-only bill renders header logo, 4 columns, totals, balance summary, foo
   // QZ HTML wrapper check
   const qzHtml = qzService.buildThermalReceiptHtml(html);
   assert.ok(qzHtml.includes('width: 72mm'));
-  assert.ok(qzHtml.includes(KBN_LOGO_DATA_URL));
+  assert.ok(qzHtml.includes('#printable-thermal-receipt.kbn-bill-receipt'));
+  assert.ok(!qzHtml.includes('<img'));
   assert.ok(qzHtml.includes('NO RETURN, NO EXCHANGE'));
 
   // PDF check
@@ -374,7 +379,14 @@ test('Box-only bill renders header logo, 4 columns, totals, balance summary, foo
   });
   const pdfBytes = Buffer.from(pdf.output('arraybuffer'));
   assert.ok(pdfBytes.subarray(0, 5).toString('ascii').startsWith('%PDF-'));
+  // Compact 80mm PDF height for a 1-item bill (avoids extra logo height / empty space)
+  assert.equal(Math.round(pdf.internal.pageSize.getWidth()), 80);
+  const pdfHeight = pdf.internal.pageSize.getHeight();
+  assert.ok(pdfHeight >= 95 && pdfHeight <= 145, `Unexpected 1-item PDF height: ${pdfHeight}`);
   const pdfText = extractPdfText(pdf);
+  assert.ok(!pdfBytes.includes(Buffer.from('/Subtype /Image'))); // no logo image embedded
+  assert.ok(pdfText.includes('(KBN) Tj'));
+  assert.ok(pdfText.includes('(KBN FRUITS) Tj'));
   assert.ok(pdfText.includes('CASH BILL'));
   assert.ok(pdfText.includes('Description'));
   assert.ok(pdfText.includes('Amount:'));
