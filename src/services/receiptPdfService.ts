@@ -320,19 +320,17 @@ function renderBillReceiptPdfContent(
   currentY += 4.2;
   doc.setFont('helvetica', 'normal');
   doc.text('Date:', marginX, currentY);
-  doc.setFont('helvetica', 'bold');
   doc.text(vm.dateText, rightX, currentY, { align: 'right' });
 
   if (vm.timeText) {
     currentY += 4.2;
     doc.setFont('helvetica', 'normal');
     doc.text('Time:', marginX, currentY);
-    doc.setFont('helvetica', 'bold');
     doc.text(vm.timeText, rightX, currentY, { align: 'right' });
   }
 
   currentY += 4.2;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('helvetica', 'normal');
   doc.text('Customer:', marginX, currentY);
   const custLines = doc.splitTextToSize(vm.customerName, printableWidth - 18) as string[];
   doc.text(custLines, rightX, currentY, { align: 'right' });
@@ -344,7 +342,6 @@ function renderBillReceiptPdfContent(
     currentY += 4.2;
     doc.setFont('helvetica', 'normal');
     doc.text('Phone:', marginX, currentY);
-    doc.setFont('helvetica', 'bold');
     doc.text(vm.customerPhone, rightX, currentY, { align: 'right' });
   }
 
@@ -369,13 +366,13 @@ function renderBillReceiptPdfContent(
     styles: {
       font: 'helvetica',
       fontSize: 8,
-      fontStyle: 'bold',
+      fontStyle: 'normal',
       textColor: [0, 0, 0],
       cellPadding: { top: 1.4, right: 0.7, bottom: 1.4, left: 0.7 },
       overflow: 'linebreak',
     },
     headStyles: {
-      fontStyle: 'bold',
+      fontStyle: 'normal',
       fontSize: 8.2,
       lineWidth: { bottom: 0.35 },
       lineColor: [0, 0, 0],
@@ -384,7 +381,7 @@ function renderBillReceiptPdfContent(
       0: { cellWidth: 28.5, halign: 'left' },
       1: { cellWidth: 12, halign: 'center' },
       2: { cellWidth: 14.5, halign: 'right' },
-      3: { cellWidth: 16, halign: 'right' },
+      3: { cellWidth: 16, halign: 'right', fontStyle: 'bold' },
     },
   });
 
@@ -429,7 +426,7 @@ function renderBillReceiptPdfContent(
 
   currentY += 4.3;
   doc.setFontSize(8.2);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('helvetica', 'normal');
   doc.text('Opening Balance:', marginX, currentY);
   doc.text(`Rs. ${formatReceiptMoney(vm.openingBalance)}`, rightX, currentY, { align: 'right' });
 

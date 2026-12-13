@@ -324,20 +324,25 @@ test('Box-only bill renders header logo, 4 columns, totals, balance summary, foo
   // Italic used sparingly ONLY on decorative address and thank-you message (only 2 italic elements)
   assert.equal((html.match(/\bitalic\b/g) ?? []).length, 2);
 
-  // Metadata & dynamic type
+  // Metadata & dynamic type + secondary font-normal checks
   assert.ok(html.includes('CASH BILL'));
   assert.ok(!html.includes('CREDIT BILL'));
   assert.ok(html.includes('INV-2026-000101'));
-  assert.ok(html.includes('12 Dec 2026'));
-  assert.ok(html.includes('11:30 AM'));
+  assert.ok(html.includes('<span class="font-normal">12 Dec 2026</span>'));
+  assert.ok(html.includes('<span class="font-normal">11:30 AM</span>'));
+  assert.ok(html.includes('<span class="font-normal">Customer:</span>'));
+  assert.ok(html.includes('font-normal max-w-[175px] text-right break-words">Cash Customer</span>'));
 
-  // 4-column table headers
-  assert.ok(html.includes('>Description<'));
-  assert.ok(html.includes('>Qty<'));
-  assert.ok(html.includes('>Rate<'));
-  assert.ok(html.includes('>Amount<'));
+  // 4-column table headers & item cells (Description, Qty, Rate, Amount heading = font-normal; item Amount = font-black)
+  assert.ok(html.includes('<th class="py-1 text-left font-normal">Description</th>'));
+  assert.ok(html.includes('<th class="py-1 text-center w-12 font-normal">Qty</th>'));
+  assert.ok(html.includes('<th class="py-1 text-right w-14 font-normal">Rate</th>'));
+  assert.ok(html.includes('<th class="py-1 text-right w-16 font-normal">Amount</th>'));
+  assert.ok(html.includes('<div class="text-[13px] font-normal leading-snug">Mango</div>'));
+  assert.ok(html.includes('<td class="py-1 text-center text-[13px] font-normal whitespace-nowrap">4 Bx</td>'));
+  assert.ok(html.includes('<td class="py-1 text-right text-[12.5px] font-normal tabular-nums whitespace-nowrap">900</td>'));
+  assert.ok(html.includes('<td class="py-1 text-right text-[13px] font-black tabular-nums whitespace-nowrap">3,600</td>'));
   assert.ok(!html.includes('>#<'));
-  assert.ok(html.includes('4 Bx'));
   assert.ok(!html.includes('/kg'));
 
   // Totals (renamed Amount / Discount / Total; removed payment breakdown lines)
@@ -351,12 +356,12 @@ test('Box-only bill renders header logo, 4 columns, totals, balance summary, foo
   assert.ok(!html.includes('Total Paid:'));
   assert.ok(!html.includes('Balance Due:'));
 
-  // 4 mandatory balance lines
+  // 4 mandatory balance lines (Opening, Bill Amount, Paid Amount = font-normal; Closing Balance & heading = bold)
   assert.ok(html.includes('CUSTOMER BALANCE SUMMARY'));
-  assert.ok(html.includes('Opening Balance:'));
-  assert.ok(html.includes('Bill Amount:'));
-  assert.ok(html.includes('Paid Amount:'));
-  assert.ok(html.includes('Closing Balance:'));
+  assert.ok(html.includes('<span class="font-normal">Opening Balance:</span>'));
+  assert.ok(html.includes('<span class="font-normal">Bill Amount:</span>'));
+  assert.ok(html.includes('<span class="font-normal">Paid Amount:</span>'));
+  assert.ok(html.includes('<span>Closing Balance:</span>'));
 
   // Footer (policy & sign-off kept; Note, Items, Total Qty removed)
   assert.ok(!html.includes('Items:'));
@@ -440,7 +445,7 @@ test('Tray-only bill shows tray counts without kg weight while preserving /kg ra
   );
 
   assert.ok(html.includes('UPI BILL'));
-  assert.ok(html.includes('9876543210'));
+  assert.ok(html.includes('<span class="font-normal">9876543210</span>'));
   assert.ok(html.includes('3 Tr'));
   assert.ok(html.includes('120/kg'));
   assert.ok(!html.includes('60 kg'));

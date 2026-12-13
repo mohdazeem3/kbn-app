@@ -309,24 +309,24 @@ export function PrintableBillModal({
                   </div>
                   <div className="flex justify-between">
                     <span className="font-medium">Date:</span>
-                    <span className="font-bold">{viewModel.dateText}</span>
+                    <span className="font-normal">{viewModel.dateText}</span>
                   </div>
                   {viewModel.timeText && (
                     <div className="flex justify-between">
                       <span className="font-medium">Time:</span>
-                      <span className="font-bold">{viewModel.timeText}</span>
+                      <span className="font-normal">{viewModel.timeText}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span className="font-bold">Customer:</span>
-                    <span className="font-black max-w-[175px] text-right break-words">
+                    <span className="font-normal">Customer:</span>
+                    <span className="font-normal max-w-[175px] text-right break-words">
                       {viewModel.customerName}
                     </span>
                   </div>
                   {viewModel.customerPhone && (
                     <div className="flex justify-between">
                       <span className="font-medium">Phone:</span>
-                      <span className="font-bold">{viewModel.customerPhone}</span>
+                      <span className="font-normal">{viewModel.customerPhone}</span>
                     </div>
                   )}
                 </div>
@@ -336,26 +336,26 @@ export function PrintableBillModal({
                 {/* 4-Column Items Table */}
                 <table className="w-full text-left text-[12.5px] leading-snug border-collapse text-black">
                   <thead>
-                    <tr className="border-b-2 border-stone-800 text-[12px] font-black">
-                      <th className="py-1 text-left">Description</th>
-                      <th className="py-1 text-center w-12">Qty</th>
-                      <th className="py-1 text-right w-14">Rate</th>
-                      <th className="py-1 text-right w-16">Amount</th>
+                    <tr className="border-b-2 border-stone-800 text-[12px] font-normal">
+                      <th className="py-1 text-left font-normal">Description</th>
+                      <th className="py-1 text-center w-12 font-normal">Qty</th>
+                      <th className="py-1 text-right w-14 font-normal">Rate</th>
+                      <th className="py-1 text-right w-16 font-normal">Amount</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-dotted divide-stone-400">
                     {viewModel.items.map((item) => (
                       <tr key={item.id} className="align-top">
-                        <td className="py-1 pr-1">
-                          <div className="text-[13px] font-bold leading-snug">{item.fruitName}</div>
-                          <div className="text-[11.5px] font-semibold text-black leading-snug">
+                        <td className="py-1 pr-1 font-normal">
+                          <div className="text-[13px] font-normal leading-snug">{item.fruitName}</div>
+                          <div className="text-[11.5px] font-normal text-black leading-snug">
                             {item.varietyName}
                           </div>
                         </td>
-                        <td className="py-1 text-center text-[13px] font-black whitespace-nowrap">
+                        <td className="py-1 text-center text-[13px] font-normal whitespace-nowrap">
                           {item.qtyText}
                         </td>
-                        <td className="py-1 text-right text-[12.5px] font-bold tabular-nums whitespace-nowrap">
+                        <td className="py-1 text-right text-[12.5px] font-normal tabular-nums whitespace-nowrap">
                           {item.rateText}
                         </td>
                         <td className="py-1 text-right text-[13px] font-black tabular-nums whitespace-nowrap">
@@ -399,20 +399,20 @@ export function PrintableBillModal({
                   </p>
                   <div className="space-y-1 text-[12.5px] leading-snug text-black">
                     <div className="flex justify-between">
-                      <span className="font-bold">Opening Balance:</span>
-                      <span className="tabular-nums font-bold">
+                      <span className="font-normal">Opening Balance:</span>
+                      <span className="tabular-nums font-normal">
                         ₹{formatReceiptMoney(viewModel.openingBalance)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="font-bold">Bill Amount:</span>
-                      <span className="tabular-nums font-bold">
+                      <span className="font-normal">Bill Amount:</span>
+                      <span className="tabular-nums font-normal">
                         ₹{formatReceiptMoney(viewModel.billAmount)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="font-bold">Paid Amount:</span>
-                      <span className="tabular-nums font-bold">
+                      <span className="font-normal">Paid Amount:</span>
+                      <span className="tabular-nums font-normal">
                         ₹{formatReceiptMoney(viewModel.paidAmount)}
                       </span>
                     </div>
