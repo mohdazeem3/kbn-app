@@ -4,6 +4,7 @@ import {
   calculateUnitLineTotal,
   getTrayWeightKg,
   normalizeInventoryUnit,
+  TRAY_WEIGHT_KG,
 } from './unitHelpers';
 import type {
   AvailableStockBatch,
@@ -225,13 +226,22 @@ export async function receiveStockDelivery(input: ReceiveStockDeliveryInput): Pr
       throw new Error(`Purchase rate on line ${idx + 1} must be greater than zero.`);
     }
     const rate = Math.round(item.purchase_rate * 100) / 100;
-    computedTotal += calculateUnitLineTotal(item.boxes, rate, unit);
+    let kgPerTray: number | null = null;
+    if (unit === 'tray') {
+      const resolvedKg = item.kg_per_tray ?? TRAY_WEIGHT_KG;
+      if (!Number.isInteger(resolvedKg) || resolvedKg < 1 || resolvedKg > 500) {
+        throw new Error(`Kg per tray on line ${idx + 1} must be a whole number between 1 and 500.`);
+      }
+      kgPerTray = resolvedKg;
+    }
+    computedTotal += calculateUnitLineTotal(item.boxes, rate, unit, kgPerTray);
     return {
       fruit_id: item.fruit_id,
       variety_id: item.variety_id,
       boxes: item.boxes,
       purchase_rate: rate,
       unit,
+      kg_per_tray: kgPerTray,
     };
   });
 
@@ -322,12 +332,13 @@ export async function listStockBatches(options?: {
         const unit = normalizeInventoryUnit(batch.unit);
         const boxesReceived = Number(batch.boxes_received);
         const boxesRemaining = Number(batch.boxes_remaining);
+        const kgPerTray = unit === 'tray' ? (batch.kg_per_tray != null ? Number(batch.kg_per_tray) : TRAY_WEIGHT_KG) : null;
         return {
           ...batch,
           unit,
-          kg_per_tray: unit === 'tray' ? (batch.kg_per_tray ?? 20) : null,
-          received_kg: unit === 'tray' ? Number(batch.received_kg ?? getTrayWeightKg(boxesReceived, unit)) : null,
-          remaining_kg: unit === 'tray' ? Number(batch.remaining_kg ?? getTrayWeightKg(boxesRemaining, unit)) : null,
+          kg_per_tray: kgPerTray,
+          received_kg: unit === 'tray' ? Number(batch.received_kg ?? getTrayWeightKg(boxesReceived, unit, kgPerTray)) : null,
+          remaining_kg: unit === 'tray' ? Number(batch.remaining_kg ?? getTrayWeightKg(boxesRemaining, unit, kgPerTray)) : null,
           batch_display_name: formatBatchDisplayName(batch),
           boxes_received: boxesReceived,
           boxes_remaining: boxesRemaining,
@@ -525,19 +536,20 @@ export async function listHistoricalStockBatches(
         const unit = normalizeInventoryUnit(batch.unit);
         const boxesReceived = Number(batch.boxes_received);
         const purchaseRate = Number(batch.purchase_rate);
+        const kgPerTray = unit === 'tray' ? (batch.kg_per_tray != null ? Number(batch.kg_per_tray) : TRAY_WEIGHT_KG) : null;
 
         const grossSold = grossSoldMap.get(batch.batch_id) || 0;
         const returned = returnsMap.get(batch.batch_id) || 0;
         const netSold = Math.max(0, grossSold - returned);
         const historicalRemaining = Math.max(0, boxesReceived - netSold);
-        const historicalStockValue = calculateUnitLineTotal(historicalRemaining, purchaseRate, unit);
+        const historicalStockValue = calculateUnitLineTotal(historicalRemaining, purchaseRate, unit, kgPerTray);
 
         return {
           ...batch,
           unit,
-          kg_per_tray: unit === 'tray' ? (batch.kg_per_tray ?? 20) : null,
-          received_kg: unit === 'tray' ? getTrayWeightKg(boxesReceived, unit) : null,
-          remaining_kg: unit === 'tray' ? getTrayWeightKg(historicalRemaining, unit) : null,
+          kg_per_tray: kgPerTray,
+          received_kg: unit === 'tray' ? getTrayWeightKg(boxesReceived, unit, kgPerTray) : null,
+          remaining_kg: unit === 'tray' ? getTrayWeightKg(historicalRemaining, unit, kgPerTray) : null,
           batch_display_name: formatBatchDisplayName(batch),
           boxes_received: boxesReceived,
           boxes_remaining: historicalRemaining,
@@ -618,6 +630,8 @@ export async function getDeliveryDetail(deliveryId: string): Promise<DeliveryDet
       ? b.fruit_varieties[0]?.name ?? 'Unknown Variety'
       : b.fruit_varieties?.name ?? 'Unknown Variety';
 
+    const kgPerTray = unit === 'tray' ? (b.kg_per_tray != null ? Number(b.kg_per_tray) : TRAY_WEIGHT_KG) : null;
+
     return {
       id: b.id,
       delivery_id: b.delivery_id,
@@ -627,12 +641,12 @@ export async function getDeliveryDetail(deliveryId: string): Promise<DeliveryDet
       variety_id: b.variety_id,
       variety_name: varietyName,
       unit,
-      kg_per_tray: unit === 'tray' ? (b.kg_per_tray ?? 20) : null,
+      kg_per_tray: kgPerTray,
       boxes_received: boxesReceived,
       boxes_remaining: boxesRemaining,
       boxes_sold: Math.max(0, boxesReceived - boxesRemaining),
       purchase_rate: rate,
-      purchase_amount: Number(b.purchase_amount ?? calculateUnitLineTotal(boxesReceived, rate, unit)),
+      purchase_amount: Number(b.purchase_amount ?? calculateUnitLineTotal(boxesReceived, rate, unit, kgPerTray)),
       has_allocations: allocatedBatchIds.has(b.id),
     };
   });
@@ -678,11 +692,21 @@ export async function editStockDelivery(
       throw new Error(`Purchase rate on line ${idx + 1} must be greater than zero.`);
     }
 
+    let kgPerTray: number | null = null;
+    if (unit === 'tray') {
+      const resolvedKg = item.kg_per_tray ?? TRAY_WEIGHT_KG;
+      if (!Number.isInteger(resolvedKg) || resolvedKg < 1 || resolvedKg > 500) {
+        throw new Error(`Kg per tray on line ${idx + 1} must be a whole number between 1 and 500.`);
+      }
+      kgPerTray = resolvedKg;
+    }
+
     return {
       batch_id: item.batch_id || null,
       fruit_id: item.fruit_id,
       variety_id: item.variety_id,
       unit,
+      kg_per_tray: kgPerTray,
       boxes: item.boxes,
       purchase_rate: Math.round(item.purchase_rate * 100) / 100,
     };

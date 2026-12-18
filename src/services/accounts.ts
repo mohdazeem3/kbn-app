@@ -211,6 +211,12 @@ interface RawCustomerRefundRow {
   bills: { bill_no: string } | { bill_no: string }[] | null;
 }
 
+interface RawCustomerReturnItemRow {
+  boxes: number;
+  unit?: string | null;
+  kg_per_tray?: number | null;
+}
+
 interface RawCustomerReturnRow {
   id: string;
   bill_id: string;
@@ -227,6 +233,7 @@ interface RawCustomerReturnRow {
   reason: string | null;
   created_at: string;
   bills: { bill_no: string } | { bill_no: string }[] | null;
+  bill_return_items?: RawCustomerReturnItemRow[] | null;
 }
 
 interface PagedQueryResult<T> {
@@ -308,7 +315,7 @@ export async function getCustomerAccountDetail(
           supabase
             .from('bill_returns')
             .select(
-              'id, bill_id, return_no, customer_id, customer_name_snapshot, return_date, total_boxes, total_trays, total_amount, refund_amount, refund_mode, refund_id, reason, created_at, bills(bill_no)'
+              'id, bill_id, return_no, customer_id, customer_name_snapshot, return_date, total_boxes, total_trays, total_amount, refund_amount, refund_mode, refund_id, reason, created_at, bills(bill_no), bill_return_items(boxes, unit, kg_per_tray)'
             )
             .eq('customer_id', customerId)
             .order('return_date', { ascending: false })
@@ -510,6 +517,17 @@ export async function getCustomerAccountDetail(
       const returns: CustomerReturnRecord[] = ((returnRes.data ?? []) as RawCustomerReturnRow[]).map(
         (r) => {
           const bill = unwrapSingle(r.bills);
+          const returnItems = r.bill_return_items ?? [];
+          const totalTrayKg =
+            returnItems.length > 0
+              ? returnItems.reduce(
+                  (sum, ri) =>
+                    ri.unit === 'tray'
+                      ? sum + (Number(ri.boxes) || 0) * (ri.kg_per_tray ?? 20)
+                      : sum,
+                  0
+                )
+              : undefined;
           return {
             id: r.id,
             bill_id: r.bill_id,
@@ -520,6 +538,7 @@ export async function getCustomerAccountDetail(
             return_date: r.return_date,
             total_boxes: Number(r.total_boxes),
             total_trays: Number(r.total_trays ?? 0),
+            total_tray_kg: totalTrayKg,
             total_amount: Number(r.total_amount),
             refund_amount: Number(r.refund_amount),
             refund_mode: r.refund_mode,

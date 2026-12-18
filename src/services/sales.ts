@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { appCache, TTL, invalidateOnSale } from './cache';
-import { calculateUnitLineTotal, normalizeInventoryUnit } from './unitHelpers';
+import { calculateUnitLineTotal, normalizeInventoryUnit, TRAY_WEIGHT_KG } from './unitHelpers';
 import type {
   BillBalance,
   BillBatchAllocationDetail,
@@ -107,12 +107,20 @@ export async function createBill(input: CreateBillInput): Promise<BillBalance> {
     }
 
     const rate = Math.round(item.sell_rate * 100) / 100;
-    computedSubtotal += calculateUnitLineTotal(item.boxes, rate, unit);
+    let kgPerTray: number | null = null;
+    if (unit === 'tray' && item.kg_per_tray != null) {
+      if (!Number.isInteger(item.kg_per_tray) || item.kg_per_tray < 1 || item.kg_per_tray > 500) {
+        throw new Error(`Kg per tray on item ${lineNum} must be a whole number between 1 and 500.`);
+      }
+      kgPerTray = item.kg_per_tray;
+    }
+    computedSubtotal += calculateUnitLineTotal(item.boxes, rate, unit, kgPerTray);
 
     return {
       fruit_id: item.fruit_id,
       variety_id: item.variety_id,
       unit,
+      ...(kgPerTray !== null ? { kg_per_tray: kgPerTray } : {}),
       boxes: item.boxes,
       sell_rate: rate,
       allocations: cleanAllocs,
@@ -590,6 +598,7 @@ interface RawBatchAllocRow {
   stock_batches:
     | {
         purchase_rate: number;
+        kg_per_tray?: number | null;
         stock_deliveries:
           | {
               delivery_no: string;
@@ -605,6 +614,7 @@ interface RawBatchAllocRow {
       }
     | {
         purchase_rate: number;
+        kg_per_tray?: number | null;
         stock_deliveries:
           | {
               delivery_no: string;
@@ -758,7 +768,7 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
     supabase
       .from('bill_items')
       .select(
-        'id, bill_id, line_no, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, bill_item_batch_allocations(id, bill_item_id, batch_id, boxes, stock_batches(purchase_rate, stock_deliveries(delivery_no, received_date, suppliers(name))))'
+        'id, bill_id, line_no, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, bill_item_batch_allocations(id, bill_item_id, batch_id, boxes, stock_batches(purchase_rate, kg_per_tray, stock_deliveries(delivery_no, received_date, suppliers(name))))'
       )
       .eq('bill_id', billId)
       .order('line_no', { ascending: true }),
@@ -803,6 +813,7 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
           bill_item_id: alloc.bill_item_id,
           batch_id: alloc.batch_id,
           boxes: Number(alloc.boxes),
+          kg_per_tray: batch?.kg_per_tray ?? null,
           delivery_no: delivery?.delivery_no ?? 'Delivery',
           received_date: delivery?.received_date ?? '',
           supplier_name: supplier?.name ?? 'Supplier',
@@ -900,6 +911,7 @@ function roundSaleMoney(value: number): number {
 export interface BillReturnPreviewItemInput {
   id: string;
   unit?: string | null;
+  kg_per_tray?: number | null;
   boxes: number;
   sell_rate: number;
 }
@@ -926,6 +938,7 @@ export interface BillReturnPreviewInput {
 export interface BillReturnPreview {
   totalBoxes: number;
   totalTrays: number;
+  totalTrayKg: number;
   totalGoodsValue: number;
   billDiscountReversed: number;
   netReturnAmount: number;
@@ -961,6 +974,7 @@ export function calculateBillReturnPreview(input: BillReturnPreviewInput): BillR
   let alreadyReturnedTrays = 0;
   let totalBoxes = 0;
   let totalTrays = 0;
+  let totalTrayKg = 0;
   let totalGoodsValue = 0;
   let validItemsCount = 0;
 
@@ -980,10 +994,15 @@ export function calculateBillReturnPreview(input: BillReturnPreviewInput): BillR
     const rawQty = Number(input.returnedQuantities[item.id] ?? 0);
     const qty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 0;
     if (qty > 0) {
-      if (unit === 'tray') totalTrays += qty;
-      else totalBoxes += qty;
+      const itemKgPerTray = unit === 'tray' ? (item.kg_per_tray ?? TRAY_WEIGHT_KG) : null;
+      if (unit === 'tray') {
+        totalTrays += qty;
+        totalTrayKg += qty * (itemKgPerTray ?? TRAY_WEIGHT_KG);
+      } else {
+        totalBoxes += qty;
+      }
       totalGoodsValue = roundSaleMoney(
-        totalGoodsValue + calculateUnitLineTotal(qty, Number(item.sell_rate) || 0, unit)
+        totalGoodsValue + calculateUnitLineTotal(qty, Number(item.sell_rate) || 0, unit, itemKgPerTray)
       );
       validItemsCount += 1;
     }
@@ -993,6 +1012,7 @@ export function calculateBillReturnPreview(input: BillReturnPreviewInput): BillR
     return {
       totalBoxes: 0,
       totalTrays: 0,
+      totalTrayKg: 0,
       totalGoodsValue: 0,
       billDiscountReversed: 0,
       netReturnAmount: 0,
@@ -1090,6 +1110,7 @@ export function calculateBillReturnPreview(input: BillReturnPreviewInput): BillR
   return {
     totalBoxes,
     totalTrays,
+    totalTrayKg,
     totalGoodsValue,
     billDiscountReversed,
     netReturnAmount,

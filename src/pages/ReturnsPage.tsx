@@ -17,7 +17,7 @@ import {
 import { BillReturnModal } from '@/components/sales/BillReturnModal';
 import { supabase } from '@/lib/supabase';
 import { formatDisplayDate } from '@/services/inventory';
-import { formatSeparatedPackageTotals } from '@/services/unitHelpers';
+import { formatSeparatedPackageTotals, TRAY_WEIGHT_KG } from '@/services/unitHelpers';
 import { listBills } from '@/services/sales';
 import type { BillBalance, BillReturn } from '@/types/database';
 import type { Page } from './pageTypes';
@@ -27,11 +27,18 @@ interface ReturnsPageProps {
   isActive?: boolean;
 }
 
+interface ReturnHistoryItemSummary {
+  boxes: number;
+  unit?: string | null;
+  kg_per_tray?: number | null;
+}
+
 interface ReturnHistoryRecord extends BillReturn {
   bills?: {
     bill_no: string;
     bill_date: string;
   } | null;
+  bill_return_items?: ReturnHistoryItemSummary[] | null;
 }
 
 export function ReturnsPage({ onNavigate, isActive = true }: ReturnsPageProps) {
@@ -73,6 +80,11 @@ export function ReturnsPage({ onNavigate, isActive = true }: ReturnsPageProps) {
           bills (
             bill_no,
             bill_date
+          ),
+          bill_return_items (
+            boxes,
+            unit,
+            kg_per_tray
           )
         `)
         .order('return_date', { ascending: false })
@@ -308,6 +320,16 @@ export function ReturnsPage({ onNavigate, isActive = true }: ReturnsPageProps) {
                         {formatSeparatedPackageTotals({
                           boxes: Number(ret.total_boxes || 0),
                           trays: Number(ret.total_trays ?? 0),
+                          trayKg:
+                            ret.bill_return_items && ret.bill_return_items.length > 0
+                              ? ret.bill_return_items.reduce(
+                                  (sum, ri) =>
+                                    ri.unit === 'tray'
+                                      ? sum + (Number(ri.boxes) || 0) * (ri.kg_per_tray ?? TRAY_WEIGHT_KG)
+                                      : sum,
+                                  0
+                                )
+                              : undefined,
                         })}{' '}
                         • ₹{Number(ret.total_amount).toLocaleString('en-IN')}
                       </p>

@@ -307,7 +307,7 @@ export function CustomerAccountView({
         kind: 'return',
         title: `Return • ${ret.return_no}`,
         subtitle: `Returned goods for ${ret.bill_no} (${formatSeparatedPackageTotals(
-          { boxes: ret.total_boxes, trays: ret.total_trays ?? 0 },
+          { boxes: ret.total_boxes, trays: ret.total_trays ?? 0, trayKg: ret.total_tray_kg },
           { compact: true }
         )})${
           ret.refund_amount > 0

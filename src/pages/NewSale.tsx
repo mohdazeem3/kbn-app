@@ -35,8 +35,8 @@ import {
   calculateUnitLineTotal,
   formatQtyWithKg,
   formatSeparatedPackageTotals,
-  getTrayWeightKg,
   normalizeInventoryUnit,
+  TRAY_WEIGHT_KG,
 } from '@/services/unitHelpers';
 import { createBill, getBillDetail, resolveNewSalePaymentState } from '@/services/sales';
 import { listCustomerBalances } from '@/services/accounts';
@@ -458,16 +458,22 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
           key: line.key,
           fruitName: '',
           varietyName: '',
+          unit: line.unit,
+          kgPerTray: null as number | null,
+          trayKg: 0,
           totalBoxes: 0,
           lineTotal: 0,
           hasInvalidBox: false,
           hasOverAlloc: false,
+          hasMixedTrayWeights: false,
         };
       }
 
       let totalBoxes = 0;
+      let trayKg = 0;
       let hasInvalidBox = false;
       let hasOverAlloc = false;
+      const selectedTrayWeights = new Set<number>();
 
       const lineBatches = availableBatches.filter(
         (b) =>
@@ -492,12 +498,25 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
         if (!batch || globalQty > batch.boxes_remaining) {
           hasOverAlloc = true;
         }
+        if (line.unit === 'tray' && batch) {
+          const weight = batch.kg_per_tray ?? TRAY_WEIGHT_KG;
+          selectedTrayWeights.add(weight);
+          trayKg += qty * weight;
+        }
       }
+
+      const hasMixedTrayWeights = line.unit === 'tray' && selectedTrayWeights.size > 1;
+      const kgPerTray =
+        line.unit === 'tray' && selectedTrayWeights.size === 1
+          ? Array.from(selectedTrayWeights)[0]
+          : null;
 
       const rate = Number(line.sellRate);
       const validRate = line.sellRate.trim() !== '' && Number.isFinite(rate) && rate > 0;
       const lineTotal =
-        totalBoxes > 0 && validRate ? calculateUnitLineTotal(totalBoxes, rate, line.unit) : 0;
+        totalBoxes > 0 && validRate && !hasMixedTrayWeights
+          ? calculateUnitLineTotal(totalBoxes, rate, line.unit, kgPerTray)
+          : 0;
 
       const firstBatch = lineBatches[0];
       return {
@@ -505,31 +524,40 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
         fruitName: firstBatch?.fruit_name ?? '',
         varietyName: firstBatch?.variety_name ?? '',
         unit: line.unit,
+        kgPerTray,
+        trayKg,
         totalBoxes,
         lineTotal,
         hasInvalidBox,
         hasOverAlloc,
+        hasMixedTrayWeights,
       };
     });
   }, [lines, availableBatches, totalAllocatedByBatch]);
 
   // 2. Bill Amount (Subtotal)
-  const { totalBoxes, totalTrays, subtotal, hasAnyStockIssue } = useMemo(() => {
+  const { totalBoxes, totalTrays, totalTrayKg, subtotal, hasAnyStockIssue } = useMemo(() => {
     let boxes = 0;
     let trays = 0;
+    let traysKg = 0;
     let sum = 0;
     let stockIssue = false;
     for (let i = 0; i < lines.length; i++) {
       if (isSaleLineBlank(lines[i])) continue;
       const s = lineSummaries[i];
-      if (lines[i].unit === 'tray') trays += s.totalBoxes;
-      else boxes += s.totalBoxes;
+      if (lines[i].unit === 'tray') {
+        trays += s.totalBoxes;
+        traysKg += s.trayKg;
+      } else {
+        boxes += s.totalBoxes;
+      }
       sum += s.lineTotal;
-      if (s.hasInvalidBox || s.hasOverAlloc) stockIssue = true;
+      if (s.hasInvalidBox || s.hasOverAlloc || s.hasMixedTrayWeights) stockIssue = true;
     }
     return {
       totalBoxes: boxes,
       totalTrays: trays,
+      totalTrayKg: traysKg,
       subtotal: Math.round(sum * 100) / 100,
       hasAnyStockIssue: stockIssue,
     };
@@ -673,6 +701,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
 
       const cleanAllocs: { batch_id: string; boxes: number }[] = [];
       let lineBoxes = 0;
+      const selectedTrayWeights = new Set<number>();
 
       for (const [batchId, raw] of Object.entries(line.allocations)) {
         const trimmed = raw.trim();
@@ -687,6 +716,9 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
         }
         if (batch.unit !== lineUnit) {
           throw new Error(`Item ${lineNum}: selected batch unit does not match ${lineUnit}.`);
+        }
+        if (lineUnit === 'tray') {
+          selectedTrayWeights.add(batch.kg_per_tray ?? TRAY_WEIGHT_KG);
         }
         const newGlobal = (globalBatchUsage.get(batchId) ?? 0) + qty;
         if (newGlobal > batch.boxes_remaining) {
@@ -703,11 +735,17 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
       if (cleanAllocs.length === 0 || lineBoxes <= 0) {
         throw new Error(`Item ${lineNum}: allocate at least 1 ${unitSingular} from an available stock batch.`);
       }
+      if (lineUnit === 'tray' && selectedTrayWeights.size > 1) {
+        throw new Error(
+          `Item ${lineNum}: cannot combine tray batches with different weights (${Array.from(selectedTrayWeights).join(' kg, ')} kg) in one bill row. Add a separate item row for each tray weight.`
+        );
+      }
 
       return {
         fruit_id: line.fruitId,
         variety_id: line.varietyId,
         unit: lineUnit,
+        kg_per_tray: lineUnit === 'tray' ? Array.from(selectedTrayWeights)[0] : null,
         boxes: lineBoxes,
         sell_rate: Math.round(rate * 100) / 100,
         allocations: cleanAllocs,
@@ -1038,7 +1076,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                 </div>
                 <span className="text-xs font-extrabold text-leaf-800 bg-white/90 border border-leaf-200 px-2 py-0.5 rounded-md">
                   {formatSeparatedPackageTotals(
-                    { boxes: totalBoxes, trays: totalTrays },
+                    { boxes: totalBoxes, trays: totalTrays, trayKg: totalTrayKg },
                     { capitalize: true }
                   )}
                 </span>
@@ -1222,7 +1260,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                   const { hasBox, hasTray } = getAvailableUnitsForLine(line.fruitId, line.varietyId);
                   const lineBatches = getBatchesForLine(line.fruitId, line.varietyId, line.unit);
                   const summary = lineSummaries[idx];
-                  const trayKg = getTrayWeightKg(summary.totalBoxes, line.unit);
+                  const trayKg = line.unit === 'tray' ? summary.trayKg : null;
                   const isBlank = isSaleLineBlank(line);
 
                   return (
@@ -1291,14 +1329,16 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                           : 'text-leaf-800 hover:bg-leaf-50'
                                       }`}
                                     >
-                                      {uOpt === 'box' ? 'Boxes' : 'Trays (20 kg)'}
+                                      {uOpt === 'box' ? 'Boxes' : 'Trays'}
                                     </button>
                                   ))}
                                 </div>
                               </div>
                             ) : line.unit === 'tray' ? (
                               <span className="inline-flex items-center rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-                                Tray Stock (20 kg / tray)
+                                {summary.kgPerTray
+                                  ? `Tray Stock (${summary.kgPerTray} kg / tray)`
+                                  : 'Tray Stock (per-batch kg/tray)'}
                               </span>
                             ) : null}
 
@@ -1307,68 +1347,92 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                 No {line.unit === 'tray' ? 'tray' : 'box'} batches available
                               </span>
                             ) : (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {lineBatches.map((batch) => {
-                                  const rawVal = line.allocations[batch.batch_id] ?? '';
-                                  const thisLineQty = parseNonNegativeInt(rawVal);
-                                  const safeThisLine = Number.isNaN(thisLineQty) ? 0 : thisLineQty;
-                                  const globalQty = totalAllocatedByBatch.get(batch.batch_id) ?? 0;
-                                  const allocatedElsewhere = Math.max(0, globalQty - safeThisLine);
-                                  const maxForThisLine = Math.max(
-                                    0,
-                                    batch.boxes_remaining - allocatedElsewhere
-                                  );
-                                  const exceeds =
-                                    !Number.isNaN(thisLineQty) && thisLineQty > maxForThisLine;
-                                  const invalidInt =
-                                    rawVal.trim() !== '' && !WHOLE_NON_NEGATIVE_INT.test(rawVal.trim());
-                                  const availText =
-                                    batch.unit === 'tray'
-                                      ? `${maxForThisLine} tr • ${maxForThisLine * 20} kg left`
-                                      : `${maxForThisLine} left`;
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {lineBatches.map((batch) => {
+                                    const rawVal = line.allocations[batch.batch_id] ?? '';
+                                    const thisLineQty = parseNonNegativeInt(rawVal);
+                                    const safeThisLine = Number.isNaN(thisLineQty) ? 0 : thisLineQty;
+                                    const globalQty = totalAllocatedByBatch.get(batch.batch_id) ?? 0;
+                                    const allocatedElsewhere = Math.max(0, globalQty - safeThisLine);
+                                    const maxForThisLine = Math.max(
+                                      0,
+                                      batch.boxes_remaining - allocatedElsewhere
+                                    );
+                                    const batchKgPerTray =
+                                      batch.unit === 'tray'
+                                        ? (batch.kg_per_tray ?? TRAY_WEIGHT_KG)
+                                        : null;
+                                    const weightLocked =
+                                      line.unit === 'tray' &&
+                                      summary.kgPerTray !== null &&
+                                      batchKgPerTray !== null &&
+                                      batchKgPerTray !== summary.kgPerTray &&
+                                      safeThisLine === 0;
+                                    const exceeds =
+                                      !Number.isNaN(thisLineQty) && thisLineQty > maxForThisLine;
+                                    const invalidInt =
+                                      rawVal.trim() !== '' && !WHOLE_NON_NEGATIVE_INT.test(rawVal.trim());
+                                    const availText =
+                                      batch.unit === 'tray' && batchKgPerTray !== null
+                                        ? `${maxForThisLine} tr × ${batchKgPerTray} kg (${maxForThisLine * batchKgPerTray} kg left)`
+                                        : `${maxForThisLine} left`;
 
-                                  return (
-                                    <div
-                                      key={batch.batch_id}
-                                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors ${
-                                        exceeds || invalidInt
-                                          ? 'border-red-300 bg-red-50 text-red-900'
-                                          : safeThisLine > 0
-                                          ? 'border-leaf-600 bg-leaf-50/80 font-bold text-leaf-950'
-                                          : 'border-leaf-200 bg-white text-leaf-800'
-                                      }`}
-                                    >
-                                      <span className="font-extrabold tracking-tight">{batch.batch_display_name ?? formatBatchDisplayName(batch)}</span>
-                                      <span className="text-leaf-600 text-xs">
-                                        ({availText})
-                                      </span>
-                                      <input
-                                        type="number"
-                                        inputMode="numeric"
-                                        min="0"
-                                        max={maxForThisLine}
-                                        step="1"
-                                        placeholder="0"
-                                        value={rawVal}
-                                        onChange={(e) =>
-                                          handleBatchAllocationChange(
-                                            line.key,
-                                            batch.batch_id,
-                                            e.target.value
-                                          )
+                                    return (
+                                      <div
+                                        key={batch.batch_id}
+                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors ${
+                                          exceeds || invalidInt
+                                            ? 'border-red-300 bg-red-50 text-red-900'
+                                            : weightLocked
+                                              ? 'border-stone-200 bg-stone-100/70 text-stone-500 opacity-75'
+                                              : safeThisLine > 0
+                                              ? 'border-leaf-600 bg-leaf-50/80 font-bold text-leaf-950'
+                                              : 'border-leaf-200 bg-white text-leaf-800'
+                                        }`}
+                                        title={
+                                          weightLocked
+                                            ? `Different tray weight (${batchKgPerTray} kg/tray). Allocate on a separate bill row.`
+                                            : undefined
                                         }
-                                        disabled={saving}
-                                        aria-label={`${line.unit === 'tray' ? 'Trays' : 'Boxes'} from ${batch.batch_display_name ?? formatBatchDisplayName(batch)}`}
-                                        className="tabular-nums w-16 sm:w-20 rounded-md border border-leaf-300 bg-white px-2 py-1 text-right text-sm sm:text-base font-extrabold text-leaf-950 focus:border-leaf-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500/30"
-                                      />
-                                      {(exceeds || invalidInt) && (
-                                        <span className="text-xs font-bold text-red-700">
-                                          {invalidInt ? 'Invalid' : `Max ${maxForThisLine}`}
+                                      >
+                                        <span className="font-extrabold tracking-tight">{batch.batch_display_name ?? formatBatchDisplayName(batch)}</span>
+                                        <span className={weightLocked ? 'text-stone-500 text-xs' : 'text-leaf-600 text-xs'}>
+                                          ({availText})
                                         </span>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+                                        <input
+                                          type="number"
+                                          inputMode="numeric"
+                                          min="0"
+                                          max={maxForThisLine}
+                                          step="1"
+                                          placeholder="0"
+                                          value={rawVal}
+                                          onChange={(e) =>
+                                            handleBatchAllocationChange(
+                                              line.key,
+                                              batch.batch_id,
+                                              e.target.value
+                                            )
+                                          }
+                                          disabled={saving || weightLocked}
+                                          aria-label={`${line.unit === 'tray' ? 'Trays' : 'Boxes'} from ${batch.batch_display_name ?? formatBatchDisplayName(batch)}`}
+                                          className="tabular-nums w-16 sm:w-20 rounded-md border border-leaf-300 bg-white px-2 py-1 text-right text-sm sm:text-base font-extrabold text-leaf-950 focus:border-leaf-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500/30 disabled:bg-stone-100 disabled:text-stone-400 disabled:cursor-not-allowed"
+                                        />
+                                        {(exceeds || invalidInt) && (
+                                          <span className="text-xs font-bold text-red-700">
+                                            {invalidInt ? 'Invalid' : `Max ${maxForThisLine}`}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                {summary.hasMixedTrayWeights && (
+                                  <p className="text-xs font-bold text-red-700">
+                                    Cannot mix different tray weights on one row. Use a separate bill row for each tray weight.
+                                  </p>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1509,7 +1573,12 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="inline-flex items-center gap-1 text-2xs font-bold text-leaf-900">
                           <Boxes className="h-3.5 w-3.5 text-leaf-600" />
-                          Batch Allocation {line.unit === 'tray' ? '(Trays • 20 kg)' : ''}
+                          Batch Allocation{' '}
+                          {line.unit === 'tray'
+                            ? summary.kgPerTray
+                              ? `(Trays • ${summary.kgPerTray} kg/tray)`
+                              : '(Trays)'
+                            : ''}
                         </p>
                         {hasBox && hasTray && (
                           <div className="inline-flex rounded-md border border-leaf-200 bg-cream-100 p-0.5">
@@ -1525,7 +1594,7 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                     : 'text-leaf-800 hover:bg-leaf-50'
                                 }`}
                               >
-                                {uOpt === 'box' ? 'Boxes' : 'Trays (20 kg)'}
+                                {uOpt === 'box' ? 'Boxes' : 'Trays'}
                               </button>
                             ))}
                           </div>
@@ -1547,6 +1616,14 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                               0,
                               batch.boxes_remaining - allocatedElsewhere
                             );
+                            const batchKgPerTray =
+                              batch.unit === 'tray' ? (batch.kg_per_tray ?? TRAY_WEIGHT_KG) : null;
+                            const weightLocked =
+                              line.unit === 'tray' &&
+                              summary.kgPerTray !== null &&
+                              batchKgPerTray !== null &&
+                              batchKgPerTray !== summary.kgPerTray &&
+                              safeThisLine === 0;
                             const exceeds =
                               !Number.isNaN(thisLineQty) && thisLineQty > maxForThisLine;
                             const invalidInt =
@@ -1558,9 +1635,11 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                 className={`flex items-center justify-between gap-3 rounded-xl border p-2.5 text-xs ${
                                   exceeds || invalidInt
                                     ? 'border-red-300 bg-red-50'
-                                    : safeThisLine > 0
-                                    ? 'border-leaf-500 bg-leaf-50/60'
-                                    : 'border-leaf-100 bg-cream-50'
+                                    : weightLocked
+                                      ? 'border-stone-200 bg-stone-100/70 opacity-75'
+                                      : safeThisLine > 0
+                                      ? 'border-leaf-500 bg-leaf-50/60'
+                                      : 'border-leaf-100 bg-cream-50'
                                 }`}
                               >
                                 <div className="min-w-0 pr-2">
@@ -1568,7 +1647,14 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                     {batch.batch_display_name ?? formatBatchDisplayName(batch)}
                                   </p>
                                   <p className="text-leaf-600 text-2xs mt-0.5">
-                                    ID: {batch.delivery_no} • {formatQtyWithKg(maxForThisLine, batch.unit)} avail
+                                    ID: {batch.delivery_no} •{' '}
+                                    {batch.unit === 'tray' && batchKgPerTray !== null
+                                      ? `${batchKgPerTray} kg/tray • `
+                                      : ''}
+                                    {formatQtyWithKg(maxForThisLine, batch.unit, {
+                                      kgPerTray: batchKgPerTray,
+                                    })}{' '}
+                                    avail
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-1.5">
@@ -1587,8 +1673,8 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                                         e.target.value
                                       )
                                     }
-                                    disabled={saving}
-                                    className="tabular-nums w-20 rounded-lg border border-leaf-300 bg-white px-2.5 py-1.5 text-right text-base font-extrabold text-leaf-950 focus:border-leaf-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500/30"
+                                    disabled={saving || weightLocked}
+                                    className="tabular-nums w-20 rounded-lg border border-leaf-300 bg-white px-2.5 py-1.5 text-right text-base font-extrabold text-leaf-950 focus:border-leaf-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500/30 disabled:bg-stone-100 disabled:text-stone-400 disabled:cursor-not-allowed"
                                   />
                                   {(exceeds || invalidInt) && (
                                     <span className="text-xs font-bold text-red-700">
@@ -1599,6 +1685,11 @@ export function NewSale({ onNavigate, isActive = true }: NewSaleProps) {
                               </div>
                             );
                           })}
+                          {summary.hasMixedTrayWeights && (
+                            <p className="text-xs font-bold text-red-700">
+                              Cannot mix different tray weights on one row. Use a separate bill row for each tray weight.
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>

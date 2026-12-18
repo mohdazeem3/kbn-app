@@ -313,7 +313,7 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                         {item.line_no}. {item.fruit_name_snapshot} — {item.variety_name_snapshot}
                       </p>
                       <p className="tabular-nums text-sm font-semibold text-leaf-600">
-                        {formatQtyWithKg(item.boxes, item.unit)} ×{' '}
+                        {formatQtyWithKg(item.boxes, item.unit, { kgPerTray: item.kg_per_tray })} ×{' '}
                         {formatRateWithUnit(item.sell_rate, item.unit)}
                       </p>
                     </div>
@@ -344,7 +344,9 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                             </span>
                           </span>
                           <span className="tabular-nums font-bold text-leaf-950">
-                            {formatQtyWithKg(alloc.boxes, item.unit)}
+                            {formatQtyWithKg(alloc.boxes, item.unit, {
+                              kgPerTray: alloc.kg_per_tray ?? item.kg_per_tray,
+                            })}
                           </span>
                         </li>
                       ))}
@@ -489,6 +491,16 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                         {formatSeparatedPackageTotals({
                           boxes: ret.total_boxes,
                           trays: ret.total_trays ?? 0,
+                          trayKg:
+                            ret.items && ret.items.length > 0
+                              ? ret.items.reduce(
+                                  (sum, ri) =>
+                                    ri.unit === 'tray'
+                                      ? sum + ri.boxes * (ri.kg_per_tray ?? 20)
+                                      : sum,
+                                  0
+                                )
+                              : undefined,
                         })}
                       </span>
                     </div>
@@ -513,7 +525,10 @@ export function BillDetailModal({ billId, onClose, onCancelled }: BillDetailModa
                           <div key={i.id} className="flex justify-between text-stone-700">
                             <span>
                               {i.fruit_name_snapshot} — {i.variety_name_snapshot} (
-                              {formatQtyWithKg(i.boxes, i.unit, { compact: i.unit === 'box' })})
+                              {formatQtyWithKg(i.boxes, i.unit, {
+                                compact: i.unit === 'box',
+                                kgPerTray: i.kg_per_tray,
+                              })})
                             </span>
                             <span className="font-bold">
                               ₹{i.line_total.toLocaleString('en-IN')}

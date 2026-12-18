@@ -1,6 +1,6 @@
 export type InventoryUnit = 'box' | 'tray';
 
-/** Exact weight in kilograms of a single Tray (Boxes have no kg multiplier). */
+/** Default weight in kilograms of a single Tray when a weight is not explicitly specified (Boxes have no kg multiplier). */
 export const TRAY_WEIGHT_KG = 20 as const;
 
 export function normalizeInventoryUnit(unit?: string | null): InventoryUnit {
@@ -8,31 +8,50 @@ export function normalizeInventoryUnit(unit?: string | null): InventoryUnit {
 }
 
 /**
- * Returns total weight in kg for Tray quantities (`quantity * 20`),
+ * Resolves the positive kg-per-tray weight for Tray units, returning `null` for Boxes.
+ * Falls back to `TRAY_WEIGHT_KG` (20) only when no valid positive weight is supplied.
+ */
+export function resolveTrayKgPerTray(unit?: string | null, kgPerTray?: number | null): number | null {
+  if (normalizeInventoryUnit(unit) !== 'tray') return null;
+  if (kgPerTray != null && Number.isFinite(kgPerTray) && kgPerTray > 0) {
+    return kgPerTray;
+  }
+  return TRAY_WEIGHT_KG;
+}
+
+/**
+ * Returns total weight in kg for Tray quantities (`quantity * kgPerTray`),
  * and `null` for Boxes (Boxes do not convert to kg).
  */
-export function getTrayWeightKg(quantity: number, unit?: string | null): number | null {
+export function getTrayWeightKg(
+  quantity: number,
+  unit?: string | null,
+  kgPerTray?: number | null
+): number | null {
   if (normalizeInventoryUnit(unit) !== 'tray') return null;
   if (!Number.isFinite(quantity) || quantity <= 0) return 0;
-  return quantity * TRAY_WEIGHT_KG;
+  const weight = resolveTrayKgPerTray('tray', kgPerTray) ?? TRAY_WEIGHT_KG;
+  return quantity * weight;
 }
 
 /**
  * Computes line purchase, sale, return, or stock value in rupees:
  * - Box (default): `ROUND(quantity * rate, 2)` (unchanged)
- * - Tray: `ROUND(quantity * 20 * ratePerKg, 2)`
+ * - Tray: `ROUND(quantity * kgPerTray * ratePerKg, 2)` (defaults to 20 kg only if omitted)
  */
 export function calculateUnitLineTotal(
   quantity: number,
   rate: number,
-  unit?: string | null
+  unit?: string | null,
+  kgPerTray?: number | null
 ): number {
   if (!Number.isFinite(quantity) || !Number.isFinite(rate) || quantity <= 0 || rate <= 0) {
     return 0;
   }
   const u = normalizeInventoryUnit(unit);
   if (u === 'tray') {
-    return Math.round(quantity * TRAY_WEIGHT_KG * rate * 100) / 100;
+    const weight = resolveTrayKgPerTray('tray', kgPerTray) ?? TRAY_WEIGHT_KG;
+    return Math.round(quantity * weight * rate * 100) / 100;
   }
   return Math.round(quantity * rate * 100) / 100;
 }
@@ -60,12 +79,20 @@ export function formatUnitLabel(
 export function formatQtyWithKg(
   quantity: number,
   unit?: string | null,
-  options?: { compact?: boolean; capitalize?: boolean }
+  options?: {
+    compact?: boolean;
+    capitalize?: boolean;
+    kgPerTray?: number | null;
+    totalKg?: number | null;
+  }
 ): string {
   const u = normalizeInventoryUnit(unit);
   const label = formatUnitLabel(quantity, u, options);
   if (u === 'tray') {
-    const kg = quantity * TRAY_WEIGHT_KG;
+    const kg =
+      options?.totalKg != null && Number.isFinite(options.totalKg)
+        ? options.totalKg
+        : quantity * (resolveTrayKgPerTray('tray', options?.kgPerTray) ?? TRAY_WEIGHT_KG);
     return `${quantity} ${label} (${kg} kg)`;
   }
   return `${quantity} ${label}`;
@@ -94,15 +121,19 @@ export interface SeparatedPackageTotals {
 export function summarizePackageCounts<T>(
   items: readonly T[],
   getQty: (item: T) => number,
-  getUnit: (item: T) => string | null | undefined
+  getUnit: (item: T) => string | null | undefined,
+  getKgPerTray?: (item: T) => number | null | undefined
 ): SeparatedPackageTotals {
   let boxes = 0;
   let trays = 0;
+  let trayKg = 0;
   for (const item of items) {
     const qty = Number(getQty(item)) || 0;
     if (qty <= 0) continue;
     if (normalizeInventoryUnit(getUnit(item)) === 'tray') {
       trays += qty;
+      const itemWeight = resolveTrayKgPerTray('tray', getKgPerTray?.(item)) ?? TRAY_WEIGHT_KG;
+      trayKg += qty * itemWeight;
     } else {
       boxes += qty;
     }
@@ -110,12 +141,12 @@ export function summarizePackageCounts<T>(
   return {
     boxes,
     trays,
-    trayKg: trays * TRAY_WEIGHT_KG,
+    trayKg,
   };
 }
 
 export function formatSeparatedPackageTotals(
-  totals: { boxes: number; trays: number },
+  totals: { boxes: number; trays: number; trayKg?: number | null; kgPerTray?: number | null },
   options?: {
     capitalize?: boolean;
     compact?: boolean;
@@ -137,6 +168,8 @@ export function formatSeparatedPackageTotals(
       formatQtyWithKg(totals.trays, 'tray', {
         compact: options?.compact,
         capitalize: options?.capitalize,
+        kgPerTray: totals.kgPerTray,
+        totalKg: totals.trayKg,
       })
     );
   }

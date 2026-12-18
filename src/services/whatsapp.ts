@@ -151,7 +151,7 @@ export function generateWhatsAppInvoiceMessage({
     const rate = formatIndianAmount(item.sell_rate);
     const lineTotal = formatIndianAmount(item.line_total);
     if (itemUnit === 'tray') {
-      const kg = getTrayWeightKg(qty, 'tray') ?? qty * 20;
+      const kg = getTrayWeightKg(qty, 'tray', item.kg_per_tray) ?? qty * 20;
       return `${num}. ${fruit} (${variety}) - ${qty} TRAY (${kg} kg) @ Rs.${rate}/kg = Rs.${lineTotal}`;
     }
     return `${num}. ${fruit} (${variety}) - ${qty} BOX @ Rs.${rate} = Rs.${lineTotal}`;

@@ -196,12 +196,13 @@ export function BillReturnModal({
     return map;
   }, [detail]);
 
-  // Items return calculations (matches Migration 017 process_bill_return)
+  // Items return calculations (matches Migration 018 process_bill_return)
   const returnSummary = useMemo(() => {
     if (!detail) {
       return {
         totalBoxes: 0,
         totalTrays: 0,
+        totalTrayKg: 0,
         totalGoodsValue: 0,
         billDiscountReversed: 0,
         netReturnAmount: 0,
@@ -328,6 +329,7 @@ export function BillReturnModal({
                 {formatSeparatedPackageTotals({
                   boxes: successResult.result.returned_boxes,
                   trays: successResult.result.returned_trays ?? 0,
+                  trayKg: successResult.result.returned_tray_kg ?? null,
                 })}
               </span>
             </div>
@@ -490,11 +492,11 @@ export function BillReturnModal({
                           {item.fruit_name_snapshot} — {item.variety_name_snapshot}
                         </p>
                         <p className="text-xs text-stone-600 mt-0.5">
-                          Sold: <strong>{formatQtyWithKg(item.boxes, item.unit)}</strong> @{' '}
+                          Sold: <strong>{formatQtyWithKg(item.boxes, item.unit, { kgPerTray: item.kg_per_tray })}</strong> @{' '}
                           {formatRateWithUnit(item.sell_rate, item.unit)}
                           {prevReturned > 0 && (
                             <span className="text-amber-700 font-semibold ml-1.5">
-                              ({formatQtyWithKg(prevReturned, item.unit, { compact: true })} already returned)
+                              ({formatQtyWithKg(prevReturned, item.unit, { compact: true, kgPerTray: item.kg_per_tray })} already returned)
                             </span>
                           )}
                         </p>
@@ -531,11 +533,11 @@ export function BillReturnModal({
                     {currentEntered > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-mango-200 flex justify-between items-center text-xs">
                         <span className="text-mango-900 font-semibold">
-                          {formatQtyWithKg(currentEntered, item.unit)} ×{' '}
+                          {formatQtyWithKg(currentEntered, item.unit, { kgPerTray: item.kg_per_tray })} ×{' '}
                           {formatRateWithUnit(item.sell_rate, item.unit)}
                         </span>
                         <span className="font-extrabold text-mango-950 text-sm">
-                          = ₹{calculateUnitLineTotal(currentEntered, item.sell_rate, item.unit).toLocaleString('en-IN')}
+                          = ₹{calculateUnitLineTotal(currentEntered, item.sell_rate, item.unit, item.kg_per_tray).toLocaleString('en-IN')}
                         </span>
                       </div>
                     )}
@@ -554,7 +556,11 @@ export function BillReturnModal({
                   <span className="text-base text-mango-950 font-black tabular-nums">
                     ₹{returnSummary.netReturnAmount.toLocaleString('en-IN')} (
                     {formatSeparatedPackageTotals(
-                      { boxes: returnSummary.totalBoxes, trays: returnSummary.totalTrays },
+                      {
+                        boxes: returnSummary.totalBoxes,
+                        trays: returnSummary.totalTrays,
+                        trayKg: returnSummary.totalTrayKg,
+                      },
                       { compact: true }
                     )}
                     )
@@ -686,6 +692,7 @@ export function BillReturnModal({
                   {formatSeparatedPackageTotals({
                     boxes: returnSummary.totalBoxes,
                     trays: returnSummary.totalTrays,
+                    trayKg: returnSummary.totalTrayKg,
                   })}
                 </strong>{' '}
                 for <strong>₹{returnSummary.netReturnAmount.toLocaleString('en-IN')}</strong>. Stock
@@ -740,7 +747,11 @@ export function BillReturnModal({
               >
                 Review &amp; Confirm Return (
                 {formatSeparatedPackageTotals(
-                  { boxes: returnSummary.totalBoxes, trays: returnSummary.totalTrays },
+                  {
+                    boxes: returnSummary.totalBoxes,
+                    trays: returnSummary.totalTrays,
+                    trayKg: returnSummary.totalTrayKg,
+                  },
                   { compact: true }
                 )}
                 )

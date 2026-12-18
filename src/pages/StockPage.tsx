@@ -18,6 +18,7 @@ import {
   formatQtyWithKg,
   formatRateWithUnit,
   formatSeparatedPackageTotals,
+  TRAY_WEIGHT_KG,
 } from '@/services/unitHelpers';
 import { useCacheInvalidation } from '@/services/cache';
 import type { PaymentStatus, StockBatchView } from '@/types/database';
@@ -125,25 +126,36 @@ export function StockPage({
   const totals = useMemo(() => {
     let remainingBoxes = 0;
     let remainingTrays = 0;
+    let remainingTraysKg = 0;
     let remainingValue = 0;
     let receivedBoxes = 0;
     let receivedTrays = 0;
+    let receivedTraysKg = 0;
     let grossSoldBoxes = 0;
     let grossSoldTrays = 0;
+    let grossSoldTraysKg = 0;
     let returnedBoxes = 0;
     let returnedTrays = 0;
+    let returnedTraysKg = 0;
     let netSoldBoxes = 0;
     let netSoldTrays = 0;
+    let netSoldTraysKg = 0;
     for (const b of filteredBatches) {
       remainingValue += b.remaining_stock_value;
       const grossSold = b.gross_boxes_sold ?? b.boxes_sold;
       const returned = b.boxes_returned ?? 0;
       if (b.unit === 'tray') {
+        const kgPerTray = b.kg_per_tray ?? TRAY_WEIGHT_KG;
         remainingTrays += b.boxes_remaining;
+        remainingTraysKg += b.boxes_remaining * kgPerTray;
         receivedTrays += b.boxes_received;
+        receivedTraysKg += b.boxes_received * kgPerTray;
         grossSoldTrays += grossSold;
+        grossSoldTraysKg += grossSold * kgPerTray;
         returnedTrays += returned;
+        returnedTraysKg += returned * kgPerTray;
         netSoldTrays += b.boxes_sold;
+        netSoldTraysKg += b.boxes_sold * kgPerTray;
       } else {
         remainingBoxes += b.boxes_remaining;
         receivedBoxes += b.boxes_received;
@@ -155,15 +167,20 @@ export function StockPage({
     return {
       remainingBoxes,
       remainingTrays,
+      remainingTraysKg,
       receivedBoxes,
       receivedTrays,
+      receivedTraysKg,
       remainingValue: Math.round(remainingValue * 100) / 100,
       grossSoldBoxes,
       grossSoldTrays,
+      grossSoldTraysKg,
       returnedBoxes,
       returnedTrays,
+      returnedTraysKg,
       netSoldBoxes,
       netSoldTrays,
+      netSoldTraysKg,
       hasTrays: remainingTrays > 0 || receivedTrays > 0,
       hasBoxes: remainingBoxes > 0 || receivedBoxes > 0,
     };
@@ -374,7 +391,7 @@ export function StockPage({
                 >
                   <option value="all">All units</option>
                   <option value="box">Boxes</option>
-                  <option value="tray">Trays (20 kg)</option>
+                  <option value="tray">Trays</option>
                 </SelectInput>
               </label>
             </div>
@@ -405,13 +422,19 @@ export function StockPage({
                         </p>
                       )}
                       <p className="tabular-nums text-2xl sm:text-3xl font-extrabold text-leaf-950 tracking-tight">
-                        {formatQtyWithKg(totals.remainingTrays, 'tray')}
+                        {formatQtyWithKg(totals.remainingTrays, 'tray', {
+                          totalKg: totals.remainingTraysKg,
+                        })}
                       </p>
                     </div>
                     <p className="mt-2 text-xs sm:text-sm font-semibold text-leaf-600">
                       Received:{' '}
                       {formatSeparatedPackageTotals(
-                        { boxes: totals.receivedBoxes, trays: totals.receivedTrays },
+                        {
+                          boxes: totals.receivedBoxes,
+                          trays: totals.receivedTrays,
+                          trayKg: totals.receivedTraysKg,
+                        },
                         { includeZeroBoxes: totals.hasBoxes }
                       )}
                     </p>
@@ -450,7 +473,11 @@ export function StockPage({
                 ) : (
                   <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
                     {formatSeparatedPackageTotals(
-                      { boxes: totals.remainingBoxes, trays: totals.remainingTrays },
+                      {
+                        boxes: totals.remainingBoxes,
+                        trays: totals.remainingTrays,
+                        trayKg: totals.remainingTraysKg,
+                      },
                       { includeZeroBoxes: totals.hasBoxes }
                     )}
                   </p>
@@ -483,7 +510,11 @@ export function StockPage({
                 ) : (
                   <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
                     {formatSeparatedPackageTotals(
-                      { boxes: totals.receivedBoxes, trays: totals.receivedTrays },
+                      {
+                        boxes: totals.receivedBoxes,
+                        trays: totals.receivedTrays,
+                        trayKg: totals.receivedTraysKg,
+                      },
                       { includeZeroBoxes: totals.hasBoxes }
                     )}
                   </p>
@@ -510,14 +541,22 @@ export function StockPage({
                   <>
                     <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
                       {formatSeparatedPackageTotals(
-                        { boxes: totals.netSoldBoxes, trays: totals.netSoldTrays },
+                        {
+                          boxes: totals.netSoldBoxes,
+                          trays: totals.netSoldTrays,
+                          trayKg: totals.netSoldTraysKg,
+                        },
                         { includeZeroBoxes: totals.hasBoxes }
                       )}
                     </p>
                     <p className="mt-1.5 text-xs sm:text-sm font-semibold text-leaf-700">
                       Gross:{' '}
                       {formatSeparatedPackageTotals(
-                        { boxes: totals.grossSoldBoxes, trays: totals.grossSoldTrays },
+                        {
+                          boxes: totals.grossSoldBoxes,
+                          trays: totals.grossSoldTrays,
+                          trayKg: totals.grossSoldTraysKg,
+                        },
                         { includeZeroBoxes: totals.hasBoxes }
                       )}
                     </p>
@@ -536,7 +575,11 @@ export function StockPage({
                 ) : (
                   <p className="tabular-nums mt-2 text-xl sm:text-2xl font-extrabold text-leaf-950 tracking-tight">
                     {formatSeparatedPackageTotals(
-                      { boxes: totals.returnedBoxes, trays: totals.returnedTrays },
+                      {
+                        boxes: totals.returnedBoxes,
+                        trays: totals.returnedTrays,
+                        trayKg: totals.returnedTraysKg,
+                      },
                       { includeZeroBoxes: totals.hasBoxes }
                     )}
                   </p>
@@ -596,7 +639,7 @@ export function StockPage({
                             {batch.batch_display_name ?? formatBatchDisplayName(batch)}
                           </h3>
                           {batch.unit === 'tray' && (
-                            <Badge tone="orange">Tray (20 kg)</Badge>
+                            <Badge tone="orange">Tray ({batch.kg_per_tray ?? TRAY_WEIGHT_KG} kg)</Badge>
                           )}
                           {batch.boxes_remaining <= 0 ? (
                             <Badge tone="neutral">
@@ -676,7 +719,7 @@ export function StockPage({
                             Received
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            {formatQtyWithKg(batch.boxes_received, batch.unit)}
+                            {formatQtyWithKg(batch.boxes_received, batch.unit, { kgPerTray: batch.kg_per_tray })}
                           </p>
                         </div>
                         <div>
@@ -684,7 +727,7 @@ export function StockPage({
                             Sold (Gross)
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            {formatQtyWithKg(batch.gross_boxes_sold ?? batch.boxes_sold, batch.unit)}
+                            {formatQtyWithKg(batch.gross_boxes_sold ?? batch.boxes_sold, batch.unit, { kgPerTray: batch.kg_per_tray })}
                           </p>
                         </div>
                         <div>
@@ -692,7 +735,7 @@ export function StockPage({
                             Returned
                           </p>
                           <p className="tabular-nums mt-1 text-lg sm:text-xl font-extrabold text-leaf-950">
-                            {formatQtyWithKg(batch.boxes_returned ?? 0, batch.unit)}
+                            {formatQtyWithKg(batch.boxes_returned ?? 0, batch.unit, { kgPerTray: batch.kg_per_tray })}
                           </p>
                         </div>
                         <div>
@@ -704,7 +747,7 @@ export function StockPage({
                               batch.boxes_remaining > 0 ? 'text-leaf-800' : 'text-stone-500'
                             }`}
                           >
-                            {formatQtyWithKg(batch.boxes_remaining, batch.unit)}
+                            {formatQtyWithKg(batch.boxes_remaining, batch.unit, { kgPerTray: batch.kg_per_tray })}
                           </p>
                         </div>
                         <div>
@@ -731,7 +774,7 @@ export function StockPage({
                             Received
                           </p>
                           <p className="tabular-nums mt-1 text-xl sm:text-2xl font-extrabold text-leaf-950">
-                            {formatQtyWithKg(batch.boxes_received, batch.unit)}
+                            {formatQtyWithKg(batch.boxes_received, batch.unit, { kgPerTray: batch.kg_per_tray })}
                           </p>
                         </div>
                         <div>
@@ -743,7 +786,7 @@ export function StockPage({
                               batch.boxes_remaining > 0 ? 'text-leaf-800' : 'text-stone-500'
                             }`}
                           >
-                            {formatQtyWithKg(batch.boxes_remaining, batch.unit)}
+                            {formatQtyWithKg(batch.boxes_remaining, batch.unit, { kgPerTray: batch.kg_per_tray })}
                           </p>
                         </div>
                         <div>

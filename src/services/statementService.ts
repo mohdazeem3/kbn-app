@@ -160,7 +160,10 @@ export function formatBillItemDetails(bill: BillBalance): string | null {
         ? ` (${varietyRaw})`
         : '';
     const itemUnit = normalizeInventoryUnit(item.unit);
-    const qty = formatQtyWithKg(item.boxes, itemUnit, { capitalize: true });
+    const qty = formatQtyWithKg(item.boxes, itemUnit, {
+      capitalize: true,
+      kgPerTray: item.kg_per_tray,
+    });
     const rateVal = Number(item.sell_rate);
     const totalVal = Number(item.line_total);
     const rateStr = `Rs. ${rateVal.toLocaleString('en-IN', {
@@ -404,7 +407,7 @@ export function buildCustomerStatementData(
   for (const ret of detail.returns ?? []) {
     const isRefunded = ret.refund_amount > 0;
     const pkgText = formatSeparatedPackageTotals(
-      { boxes: ret.total_boxes, trays: ret.total_trays ?? 0 },
+      { boxes: ret.total_boxes, trays: ret.total_trays ?? 0, trayKg: ret.total_tray_kg },
       { compact: true }
     );
     const desc = isRefunded

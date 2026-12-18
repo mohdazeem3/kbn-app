@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { formatBatchDisplayName } from './inventory';
-import { calculateUnitLineTotal, normalizeInventoryUnit } from './unitHelpers';
+import { calculateUnitLineTotal, normalizeInventoryUnit, TRAY_WEIGHT_KG } from './unitHelpers';
 import type { InventoryUnit, PaymentStatus } from '@/types/database';
 
 export interface BatchTraceabilitySale {
@@ -243,6 +243,7 @@ export async function getBatchSalesTraceability(
 
   const rawBatch = batchRes.data as RawAvailableBatch;
   const batchUnit = normalizeInventoryUnit(rawBatch.unit);
+  const batchKgPerTray = batchUnit === 'tray' ? (rawBatch.kg_per_tray ?? TRAY_WEIGHT_KG) : null;
   const unitNounPlural = batchUnit === 'tray' ? 'trays' : 'boxes';
   const unitNounSingularOrPlural = batchUnit === 'tray' ? 'tray(s)' : 'box(es)';
   const rawAllocs = (allocRes.data || []) as RawAllocation[];
@@ -375,8 +376,8 @@ export async function getBatchSalesTraceability(
     const boxesReturned = returnsByItem.get(alloc.bill_item_id) || 0;
     const netBoxesSold = Math.max(0, boxesAllocated - boxesReturned);
 
-    const grossLineAmount = calculateUnitLineTotal(boxesAllocated, sellRate, batchUnit);
-    const netLineAmount = calculateUnitLineTotal(netBoxesSold, sellRate, batchUnit);
+    const grossLineAmount = calculateUnitLineTotal(boxesAllocated, sellRate, batchUnit, batchKgPerTray);
+    const netLineAmount = calculateUnitLineTotal(netBoxesSold, sellRate, batchUnit, batchKgPerTray);
 
     const isCancelled = bill?.status === 'cancelled';
     const paymentStatus: PaymentStatus = isCancelled
@@ -494,7 +495,7 @@ export async function getBatchSalesTraceability(
     }
   }
 
-  const remainingStockValue = calculateUnitLineTotal(boxesRemaining, purchaseRate, batchUnit);
+  const remainingStockValue = calculateUnitLineTotal(boxesRemaining, purchaseRate, batchUnit, batchKgPerTray);
 
   return {
     summary: {
@@ -513,7 +514,7 @@ export async function getBatchSalesTraceability(
       deliveryNote: rawBatch.delivery_note,
       deliveryStatus: 'active',
       unit: batchUnit,
-      kgPerTray: batchUnit === 'tray' ? (rawBatch.kg_per_tray ?? 20) : null,
+      kgPerTray: batchKgPerTray,
       boxesReceived,
       boxesRemaining,
       purchaseRate,

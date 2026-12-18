@@ -35,6 +35,7 @@ import {
   formatSeparatedPackageTotals,
   getTrayWeightKg,
   resolveUnitChangePurchaseRate,
+  TRAY_WEIGHT_KG,
 } from '@/services/unitHelpers';
 import {
   PrintableDeliveryModal,
@@ -55,6 +56,7 @@ interface DeliveryLine {
   fruitId: string | null;
   varietyId: string | null;
   unit: InventoryUnit;
+  kgPerTray: string;
   boxes: string;
   purchaseRate: string;
 }
@@ -67,6 +69,7 @@ const createEmptyLine = (defaultFruitId: string | null = null): DeliveryLine => 
   fruitId: defaultFruitId,
   varietyId: null,
   unit: 'box',
+  kgPerTray: String(TRAY_WEIGHT_KG),
   boxes: '',
   purchaseRate: '',
 });
@@ -104,6 +107,13 @@ function parseBoxes(value: string): number {
   if (!WHOLE_POSITIVE_INT.test(trimmed)) return 0;
   const num = Number(trimmed);
   return Number.isSafeInteger(num) ? num : 0;
+}
+
+function parseKgPerTray(value: string): number {
+  const trimmed = value.trim();
+  if (!WHOLE_POSITIVE_INT.test(trimmed)) return 0;
+  const num = Number(trimmed);
+  return Number.isSafeInteger(num) && num >= 1 && num <= 500 ? num : 0;
 }
 
 function parseNonNegativeMoney(value: string): number {
@@ -296,7 +306,16 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
       const updated = prev.map((l) => {
         if (l.key !== key) return l;
         const resolved = resolveUnitChangePurchaseRate(l.unit, nextUnit, l.purchaseRate);
-        return { ...l, unit: resolved.unit, purchaseRate: resolved.purchaseRate };
+        const nextKgPerTray =
+          resolved.unit === 'tray'
+            ? (parseKgPerTray(l.kgPerTray) > 0 ? l.kgPerTray : String(TRAY_WEIGHT_KG))
+            : l.kgPerTray;
+        return {
+          ...l,
+          unit: resolved.unit,
+          kgPerTray: nextKgPerTray,
+          purchaseRate: resolved.purchaseRate,
+        };
       });
       return ensureTrailingEmptyRow(updated, isSingleFruitSupplier, singleFruitId);
     });
@@ -345,26 +364,31 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
   const { totalBoxes, totalTrays, totalTrayKg, grandTotal } = useMemo(() => {
     let boxesSum = 0;
     let traysSum = 0;
+    let traysKgSum = 0;
     let amountSum = 0;
     for (const line of lines) {
       if (isLineBlank(line, isSingleFruitSupplier)) continue;
       const b = parseBoxes(line.boxes);
       const r = Number(line.purchaseRate);
+      const k = line.unit === 'tray' ? parseKgPerTray(line.kgPerTray) : null;
       if (b > 0) {
         if (line.unit === 'tray') {
           traysSum += b;
+          if (k && k > 0) {
+            traysKgSum += b * k;
+          }
         } else {
           boxesSum += b;
         }
       }
-      if (b > 0 && Number.isFinite(r) && r > 0) {
-        amountSum += calculateUnitLineTotal(b, r, line.unit);
+      if (b > 0 && Number.isFinite(r) && r > 0 && (line.unit === 'box' || (k !== null && k > 0))) {
+        amountSum += calculateUnitLineTotal(b, r, line.unit, k);
       }
     }
     return {
       totalBoxes: boxesSum,
       totalTrays: traysSum,
-      totalTrayKg: traysSum * 20,
+      totalTrayKg: traysKgSum,
       grandTotal: Math.round(amountSum * 100) / 100,
     };
   }, [lines, isSingleFruitSupplier]);
@@ -440,6 +464,15 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
         throw new Error(`Line ${lineNum}: ${qtyNoun} must be a whole number (1 or more).`);
       }
       const boxes = Number(trimmedBoxes);
+      let kgPerTray: number | null = null;
+      if (line.unit === 'tray') {
+        const parsedKg = parseKgPerTray(line.kgPerTray);
+        if (parsedKg <= 0) {
+          throw new Error(`Line ${lineNum}: kg per tray must be a whole number between 1 and 500.`);
+        }
+        kgPerTray = parsedKg;
+      }
+
       const rate = Number(line.purchaseRate);
       if (!line.purchaseRate.trim() || !Number.isFinite(rate) || rate <= 0) {
         throw new Error(
@@ -451,6 +484,7 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
         fruit_id: lineFruitId,
         variety_id: line.varietyId,
         unit: line.unit,
+        kg_per_tray: kgPerTray,
         boxes,
         purchase_rate: Math.round(rate * 100) / 100,
       };
@@ -511,9 +545,10 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
         fruit_name: f?.name ?? 'Fruit',
         variety_name: v?.name ?? 'Variety',
         unit,
+        kg_per_tray: item.kg_per_tray ?? null,
         boxes: item.boxes,
         purchase_rate: item.purchase_rate,
-        line_total: calculateUnitLineTotal(item.boxes, item.purchase_rate, unit),
+        line_total: calculateUnitLineTotal(item.boxes, item.purchase_rate, unit, item.kg_per_tray),
       };
     });
 
@@ -525,6 +560,7 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
       items: snapshotItems,
       total_boxes: totalBoxes,
       total_trays: totalTrays,
+      total_tray_kg: totalTrayKg,
       total_amount: grandTotal,
       amount_paid: paidNow,
       outstanding_amount: remainingPayable,
@@ -541,7 +577,11 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
           ? `${distinctFruitNames.join(', ')} (${distinctFruitNames.length} ${distinctFruitNames.length === 1 ? 'fruit' : 'fruits'
           })`
           : 'fruits';
-      const qtySummary = formatSeparatedPackageTotals({ boxes: totalBoxes, trays: totalTrays });
+      const qtySummary = formatSeparatedPackageTotals({
+        boxes: totalBoxes,
+        trays: totalTrays,
+        trayKg: totalTrayKg,
+      });
 
       const summaryMsg =
         paidNow > 0
@@ -901,7 +941,7 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
                   <th className="py-2 px-2.5 min-w-[160px]">Fruit Category</th>
                   <th className="py-2 px-2.5 min-w-[180px]">Variety / Grade</th>
                   <th className="py-2 px-2 w-28 text-center">Unit</th>
-                  <th className="py-2 px-2.5 w-32 text-right">Qty</th>
+                  <th className="py-2 px-2.5 w-44 text-right">Qty / Weight</th>
                   <th className="py-2 px-2.5 w-32 text-right">Rate</th>
                   <th className="py-2 px-2.5 w-32 text-right">Batch Total</th>
                   <th className="py-2 px-2 text-center w-10 rounded-tr-xl"></th>
@@ -910,12 +950,19 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
               <tbody className="divide-y divide-leaf-100">
                 {lines.map((line, idx) => {
                   const lineBoxes = parseBoxes(line.boxes);
+                  const lineKgPerTray = line.unit === 'tray' ? parseKgPerTray(line.kgPerTray) : null;
                   const lineRate = Number(line.purchaseRate);
                   const lineTotal =
-                    lineBoxes > 0 && Number.isFinite(lineRate) && lineRate > 0
-                      ? calculateUnitLineTotal(lineBoxes, lineRate, line.unit)
+                    lineBoxes > 0 &&
+                    Number.isFinite(lineRate) &&
+                    lineRate > 0 &&
+                    (line.unit === 'box' || (lineKgPerTray !== null && lineKgPerTray > 0))
+                      ? calculateUnitLineTotal(lineBoxes, lineRate, line.unit, lineKgPerTray)
                       : 0;
-                  const lineTrayKg = getTrayWeightKg(lineBoxes, line.unit);
+                  const lineTrayKg =
+                    line.unit === 'tray' && lineKgPerTray && lineKgPerTray > 0
+                      ? getTrayWeightKg(lineBoxes, 'tray', lineKgPerTray)
+                      : null;
 
                   const lineFruitId = isSingleFruitSupplier ? singleFruitId : line.fruitId;
                   const lineVarieties = lineFruitId ? varietiesByFruit.get(lineFruitId) ?? [] : [];
@@ -1014,24 +1061,68 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
                         </div>
                       </td>
 
-                      {/* Quantity (Boxes or Trays) */}
+                      {/* Quantity (Boxes or Trays + Editable Kg/Tray) */}
                       <td className="py-1 px-2.5">
-                        <TextInput
-                          compact
-                          type="number"
-                          inputMode="numeric"
-                          min="1"
-                          step="1"
-                          placeholder={line.unit === 'tray' ? 'Trays' : 'Boxes'}
-                          className="text-right font-bold"
-                          value={line.boxes}
-                          onChange={(e) => updateLine(line.key, { boxes: e.target.value })}
-                          disabled={saving}
-                        />
-                        {line.unit === 'tray' && (
-                          <span className="text-[10px] font-bold text-leaf-700 block text-right mt-0.5 tabular-nums">
-                            {lineTrayKg && lineTrayKg > 0 ? `${lineTrayKg} kg (20 kg/tray)` : '20 kg / tray'}
-                          </span>
+                        {line.unit === 'tray' ? (
+                          <div className="space-y-0.5">
+                            <div className="grid grid-cols-2 gap-1.5 items-center">
+                              <div>
+                                <TextInput
+                                  compact
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="1"
+                                  step="1"
+                                  placeholder="Trays"
+                                  className="text-right font-bold"
+                                  value={line.boxes}
+                                  onChange={(e) => updateLine(line.key, { boxes: e.target.value })}
+                                  disabled={saving}
+                                  aria-label={`Trays on row ${idx + 1}`}
+                                />
+                              </div>
+                              <div className="relative">
+                                <TextInput
+                                  compact
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="1"
+                                  max="500"
+                                  step="1"
+                                  placeholder="20"
+                                  className="text-right font-bold pr-6"
+                                  value={line.kgPerTray}
+                                  onChange={(e) => updateLine(line.key, { kgPerTray: e.target.value })}
+                                  disabled={saving}
+                                  aria-label={`Kg per tray on row ${idx + 1}`}
+                                  title="Kg per tray"
+                                />
+                                <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-leaf-600">
+                                  kg
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-bold text-leaf-700 block text-right tabular-nums">
+                              {lineTrayKg && lineTrayKg > 0 && lineKgPerTray
+                                ? `${lineTrayKg} kg (${lineKgPerTray} kg/tray)`
+                                : lineKgPerTray && lineKgPerTray > 0
+                                  ? `${lineKgPerTray} kg / tray`
+                                  : 'Enter valid kg/tray'}
+                            </span>
+                          </div>
+                        ) : (
+                          <TextInput
+                            compact
+                            type="number"
+                            inputMode="numeric"
+                            min="1"
+                            step="1"
+                            placeholder="Boxes"
+                            className="text-right font-bold"
+                            value={line.boxes}
+                            onChange={(e) => updateLine(line.key, { boxes: e.target.value })}
+                            disabled={saving}
+                          />
                         )}
                       </td>
 
@@ -1082,12 +1173,19 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
           <div className="space-y-2.5 md:hidden">
             {lines.map((line, idx) => {
               const lineBoxes = parseBoxes(line.boxes);
+              const lineKgPerTray = line.unit === 'tray' ? parseKgPerTray(line.kgPerTray) : null;
               const lineRate = Number(line.purchaseRate);
               const lineTotal =
-                lineBoxes > 0 && Number.isFinite(lineRate) && lineRate > 0
-                  ? calculateUnitLineTotal(lineBoxes, lineRate, line.unit)
+                lineBoxes > 0 &&
+                Number.isFinite(lineRate) &&
+                lineRate > 0 &&
+                (line.unit === 'box' || (lineKgPerTray !== null && lineKgPerTray > 0))
+                  ? calculateUnitLineTotal(lineBoxes, lineRate, line.unit, lineKgPerTray)
                   : 0;
-              const lineTrayKg = getTrayWeightKg(lineBoxes, line.unit);
+              const lineTrayKg =
+                line.unit === 'tray' && lineKgPerTray && lineKgPerTray > 0
+                  ? getTrayWeightKg(lineBoxes, 'tray', lineKgPerTray)
+                  : null;
 
               const lineFruitId = isSingleFruitSupplier ? singleFruitId : line.fruitId;
               const lineFruit = lineFruitId ? fruitsById.get(lineFruitId) : null;
@@ -1188,44 +1286,98 @@ export function ReceiveStock({ onNavigate, isActive = true }: ReceiveStockProps)
                               : 'text-leaf-800 hover:bg-leaf-50'
                           }`}
                         >
-                          {unitOpt === 'box' ? 'Box' : 'Tray (20 kg)'}
+                          {unitOpt === 'box' ? 'Box' : 'Tray'}
                         </button>
                       ))}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <TextInput
+                  {line.unit === 'tray' ? (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <span className="block text-[10px] font-bold text-leaf-700 mb-0.5">Trays</span>
+                          <TextInput
+                            compact
+                            type="number"
+                            inputMode="numeric"
+                            min="1"
+                            step="1"
+                            placeholder="Trays"
+                            className="font-bold text-right"
+                            value={line.boxes}
+                            onChange={(e) => updateLine(line.key, { boxes: e.target.value })}
+                            disabled={saving}
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold text-leaf-700 mb-0.5">Kg / Tray</span>
+                          <TextInput
+                            compact
+                            type="number"
+                            inputMode="numeric"
+                            min="1"
+                            max="500"
+                            step="1"
+                            placeholder="20"
+                            className="font-bold text-right"
+                            value={line.kgPerTray}
+                            onChange={(e) => updateLine(line.key, { kgPerTray: e.target.value })}
+                            disabled={saving}
+                            aria-label={`Kg per tray on row ${idx + 1}`}
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-bold text-leaf-700 mb-0.5">Rate / Kg</span>
+                          <MoneyInput
+                            compact
+                            min="0"
+                            step="0.01"
+                            placeholder="Rate / Kg"
+                            className="font-bold text-right"
+                            value={line.purchaseRate}
+                            onChange={(e) => updateLine(line.key, { purchaseRate: e.target.value })}
+                            disabled={saving}
+                          />
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold text-leaf-700 block text-right tabular-nums">
+                        {lineTrayKg && lineTrayKg > 0 && lineKgPerTray
+                          ? `= ${lineTrayKg} kg (${lineKgPerTray} kg/tray)`
+                          : lineKgPerTray && lineKgPerTray > 0
+                            ? `${lineKgPerTray} kg/tray`
+                            : 'Enter valid kg/tray'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <TextInput
+                          compact
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          step="1"
+                          placeholder="Boxes"
+                          className="font-bold text-right"
+                          value={line.boxes}
+                          onChange={(e) => updateLine(line.key, { boxes: e.target.value })}
+                          disabled={saving}
+                        />
+                      </div>
+
+                      <MoneyInput
                         compact
-                        type="number"
-                        inputMode="numeric"
-                        min="1"
-                        step="1"
-                        placeholder={line.unit === 'tray' ? 'Trays' : 'Boxes'}
+                        min="0"
+                        step="0.01"
+                        placeholder="Rate / Box"
                         className="font-bold text-right"
-                        value={line.boxes}
-                        onChange={(e) => updateLine(line.key, { boxes: e.target.value })}
+                        value={line.purchaseRate}
+                        onChange={(e) => updateLine(line.key, { purchaseRate: e.target.value })}
                         disabled={saving}
                       />
-                      {line.unit === 'tray' && (
-                        <span className="text-[10px] font-bold text-leaf-700 block text-right mt-0.5">
-                          {lineTrayKg && lineTrayKg > 0 ? `= ${lineTrayKg} kg` : '20 kg/tray'}
-                        </span>
-                      )}
                     </div>
-
-                    <MoneyInput
-                      compact
-                      min="0"
-                      step="0.01"
-                      placeholder={line.unit === 'tray' ? 'Rate / Kg' : 'Rate / Box'}
-                      className="font-bold text-right"
-                      value={line.purchaseRate}
-                      onChange={(e) => updateLine(line.key, { purchaseRate: e.target.value })}
-                      disabled={saving}
-                    />
-                  </div>
+                  )}
 
                   <div className="flex items-center justify-between rounded-lg bg-cream-100 px-2.5 py-1 text-xs">
                     <span className="font-bold text-leaf-700">Batch Total:</span>

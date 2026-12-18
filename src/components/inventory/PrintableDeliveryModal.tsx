@@ -4,7 +4,7 @@ import { Modal } from '@/components/ui';
 import { formatDisplayDate, formatBatchDisplayName, getDeliveryDetail } from '@/services/inventory';
 import { ThermalPrintBar } from '@/components/common/ThermalPrintBar';
 import { useQzThermalPrinter } from '@/services/qzService';
-import { formatQtyWithKg, normalizeInventoryUnit } from '@/services/unitHelpers';
+import { formatQtyWithKg, getTrayWeightKg, normalizeInventoryUnit, TRAY_WEIGHT_KG } from '@/services/unitHelpers';
 import type { DeliveryDetailWithBatches, InventoryUnit } from '@/types/database';
 
 export interface DeliveryPrintSnapshot {
@@ -17,12 +17,14 @@ export interface DeliveryPrintSnapshot {
     fruit_name: string;
     variety_name: string;
     unit?: InventoryUnit;
+    kg_per_tray?: number | null;
     boxes: number;
     purchase_rate: number;
     line_total: number;
   }[];
   total_boxes: number;
   total_trays?: number;
+  total_tray_kg?: number;
   total_amount: number;
   amount_paid: number;
   outstanding_amount: number;
@@ -126,7 +128,6 @@ export function PrintableDeliveryModal({
   const challanNote = detail?.delivery.note ?? snapshot?.challan_no ?? snapshot?.note ?? '';
   const totalBoxes = detail?.delivery.boxes_received ?? snapshot?.total_boxes ?? 0;
   const totalTrays = detail?.delivery.trays_received ?? snapshot?.total_trays ?? 0;
-  const totalTrayKg = totalTrays * 20;
   const grandTotal = detail?.delivery.purchase_amount ?? snapshot?.total_amount ?? 0;
   const amountPaid = detail?.amount_paid ?? snapshot?.amount_paid ?? 0;
   const balanceDue =
@@ -140,6 +141,7 @@ export function PrintableDeliveryModal({
       fruit_name: b.fruit_name,
       variety_name: b.variety_name,
       unit: normalizeInventoryUnit(b.unit),
+      kg_per_tray: b.kg_per_tray ?? null,
       boxes: b.boxes_received,
       rate: b.purchase_rate,
       total: b.purchase_amount,
@@ -148,10 +150,22 @@ export function PrintableDeliveryModal({
       fruit_name: i.fruit_name,
       variety_name: i.variety_name,
       unit: normalizeInventoryUnit(i.unit),
+      kg_per_tray: i.kg_per_tray ?? null,
       boxes: i.boxes,
       rate: i.purchase_rate,
       total: i.line_total,
     })) ?? [];
+
+  const totalTrayKg =
+    detail?.delivery.received_tray_kg ??
+    snapshot?.total_tray_kg ??
+    items.reduce(
+      (sum, item) =>
+        item.unit === 'tray'
+          ? sum + (getTrayWeightKg(item.boxes, 'tray', item.kg_per_tray) ?? item.boxes * TRAY_WEIGHT_KG)
+          : sum,
+      0
+    );
 
   const hasAnyTrays = totalTrays > 0 || items.some((i) => i.unit === 'tray');
 
@@ -266,7 +280,9 @@ export function PrintableDeliveryModal({
                           {item.unit === 'tray' ? (
                             <>
                               <div>{item.boxes} Tr</div>
-                              <div className="text-[9px] font-bold">({item.boxes * 20}kg)</div>
+                              <div className="text-[9px] font-bold">
+                                ({getTrayWeightKg(item.boxes, 'tray', item.kg_per_tray) ?? item.boxes * TRAY_WEIGHT_KG}kg)
+                              </div>
                             </>
                           ) : (
                             item.boxes

@@ -29,6 +29,7 @@ import { listStockBatches } from '@/services/inventory';
 import {
   formatQtyWithKg,
   formatSeparatedPackageTotals,
+  TRAY_WEIGHT_KG,
 } from '@/services/unitHelpers';
 import { useCacheInvalidation } from '@/services/cache';
 import type { DashboardData, StockBatchView } from '@/types/database';
@@ -127,7 +128,7 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
   const lowStockFruits = useMemo(() => {
     const map = new Map<
       string,
-      { key: string; fruit_id: string; fruit_name: string; unit: 'box' | 'tray'; boxes_remaining: number }
+      { key: string; fruit_id: string; fruit_name: string; unit: 'box' | 'tray'; boxes_remaining: number; trayKg: number }
     >();
     for (const b of stockBatches) {
       const unit = b.unit === 'tray' ? 'tray' : 'box';
@@ -138,8 +139,12 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
         fruit_name: b.fruit_name,
         unit,
         boxes_remaining: 0,
+        trayKg: 0,
       };
       existing.boxes_remaining += b.boxes_remaining;
+      if (unit === 'tray') {
+        existing.trayKg += b.boxes_remaining * (b.kg_per_tray ?? TRAY_WEIGHT_KG);
+      }
       map.set(key, existing);
     }
     // Low stock: items with remaining boxes/trays <= 15
@@ -156,14 +161,20 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
     return alertItems;
   }, [stockBatches]);
 
-  const { totalGodownBoxes, totalGodownTrays } = useMemo(() => {
+  const { totalGodownBoxes, totalGodownTrays, totalGodownTrayKg } = useMemo(() => {
     let boxes = 0;
     let trays = 0;
+    let trayKg = 0;
     for (const b of stockBatches) {
-      if (b.unit === 'tray') trays += b.boxes_remaining || 0;
-      else boxes += b.boxes_remaining || 0;
+      const rem = b.boxes_remaining || 0;
+      if (b.unit === 'tray') {
+        trays += rem;
+        trayKg += rem * (b.kg_per_tray ?? TRAY_WEIGHT_KG);
+      } else {
+        boxes += rem;
+      }
     }
-    return { totalGodownBoxes: boxes, totalGodownTrays: trays };
+    return { totalGodownBoxes: boxes, totalGodownTrays: trays, totalGodownTrayKg: trayKg };
   }, [stockBatches]);
 
   return (
@@ -517,7 +528,11 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                               )}
                             </p>
                             <p className="text-[11px] font-medium text-stone-500 mt-0.5">
-                              Only {formatQtyWithKg(item.boxes_remaining, item.unit)} left
+                              Only{' '}
+                              {formatQtyWithKg(item.boxes_remaining, item.unit, {
+                                totalKg: item.unit === 'tray' ? item.trayKg : undefined,
+                              })}{' '}
+                              left
                             </p>
                           </div>
                         </div>
@@ -540,6 +555,7 @@ export function Dashboard({ onNavigate, isActive = true }: DashboardProps) {
                       {formatSeparatedPackageTotals({
                         boxes: totalGodownBoxes,
                         trays: totalGodownTrays,
+                        trayKg: totalGodownTrayKg,
                       })}
                     </strong>
                   </span>

@@ -34,6 +34,7 @@ import {
   getTrayWeightKg,
   normalizeInventoryUnit,
   resolveUnitChangePurchaseRate,
+  TRAY_WEIGHT_KG,
 } from '@/services/unitHelpers';
 import {
   listFruits,
@@ -62,6 +63,7 @@ interface EditableBatchRow {
   fruit_id: string;
   variety_id: string;
   unit: InventoryUnit;
+  kg_per_tray: number | null;
   boxes: number;
   purchase_rate: number;
   boxes_sold: number;
@@ -111,20 +113,24 @@ export function EditDeliveryModal({
       setVarieties(varietyList);
       setSuppliers(supplierList);
 
-      const initialRows: EditableBatchRow[] = detailRes.batches.map((b) => ({
-        tempKey: b.id,
-        batch_id: b.id,
-        line_no: b.line_no,
-        fruit_id: b.fruit_id,
-        variety_id: b.variety_id,
-        unit: normalizeInventoryUnit(b.unit),
-        boxes: b.boxes_received,
-        purchase_rate: b.purchase_rate,
-        boxes_sold: b.boxes_sold,
-        has_allocations: b.has_allocations,
-        fruit_name: b.fruit_name,
-        variety_name: b.variety_name,
-      }));
+      const initialRows: EditableBatchRow[] = detailRes.batches.map((b) => {
+        const u = normalizeInventoryUnit(b.unit);
+        return {
+          tempKey: b.id,
+          batch_id: b.id,
+          line_no: b.line_no,
+          fruit_id: b.fruit_id,
+          variety_id: b.variety_id,
+          unit: u,
+          kg_per_tray: u === 'tray' ? (b.kg_per_tray ?? TRAY_WEIGHT_KG) : null,
+          boxes: b.boxes_received,
+          purchase_rate: b.purchase_rate,
+          boxes_sold: b.boxes_sold,
+          has_allocations: b.has_allocations,
+          fruit_name: b.fruit_name,
+          variety_name: b.variety_name,
+        };
+      });
 
       setRows(initialRows);
     } catch (err) {
@@ -171,7 +177,7 @@ export function EditDeliveryModal({
 
   const handleRowChange = (
     index: number,
-    field: 'fruit_id' | 'variety_id' | 'unit' | 'boxes' | 'purchase_rate',
+    field: 'fruit_id' | 'variety_id' | 'unit' | 'kg_per_tray' | 'boxes' | 'purchase_rate',
     value: string | number
   ) => {
     setRows((prev) => {
@@ -198,6 +204,16 @@ export function EditDeliveryModal({
         );
         target.unit = resolved.unit;
         target.purchase_rate = resolved.purchaseRate;
+        if (!target.has_allocations) {
+          target.kg_per_tray =
+            resolved.unit === 'tray'
+              ? (target.kg_per_tray && target.kg_per_tray > 0 ? target.kg_per_tray : TRAY_WEIGHT_KG)
+              : null;
+        }
+      } else if (field === 'kg_per_tray') {
+        if (!target.has_allocations && target.unit === 'tray') {
+          target.kg_per_tray = typeof value === 'number' ? value : parseInt(String(value), 10) || 0;
+        }
       } else if (field === 'boxes') {
         target.boxes = typeof value === 'number' ? value : parseInt(value, 10) || 0;
       } else if (field === 'purchase_rate') {
@@ -222,6 +238,7 @@ export function EditDeliveryModal({
       fruit_id: defaultFruit.id,
       variety_id: defaultVariety?.id ?? '',
       unit: 'box',
+      kg_per_tray: null,
       boxes: 1,
       purchase_rate: defaultVariety?.default_sell_rate ? Math.round(defaultVariety.default_sell_rate * 0.8) : 500,
       boxes_sold: 0,
@@ -243,15 +260,21 @@ export function EditDeliveryModal({
   };
 
   // Live Recalculations
-  const { newTotalBoxes, newTotalTrays } = useMemo(() => {
+  const { newTotalBoxes, newTotalTrays, newTotalTrayKg } = useMemo(() => {
     let boxSum = 0;
     let traySum = 0;
+    let trayKgSum = 0;
     for (const r of rows) {
       const q = Number.isFinite(r.boxes) ? r.boxes : 0;
-      if (r.unit === 'tray') traySum += q;
-      else boxSum += q;
+      if (r.unit === 'tray') {
+        traySum += q;
+        const kg = r.kg_per_tray ?? 0;
+        if (q > 0 && kg > 0) trayKgSum += q * kg;
+      } else {
+        boxSum += q;
+      }
     }
-    return { newTotalBoxes: boxSum, newTotalTrays: traySum };
+    return { newTotalBoxes: boxSum, newTotalTrays: traySum, newTotalTrayKg: trayKgSum };
   }, [rows]);
 
   const newTotalAmount = useMemo(() => {
@@ -259,7 +282,8 @@ export function EditDeliveryModal({
       rows.reduce((acc, r) => {
         const b = Number.isFinite(r.boxes) ? r.boxes : 0;
         const p = Number.isFinite(r.purchase_rate) ? r.purchase_rate : 0;
-        return acc + calculateUnitLineTotal(b, p, r.unit);
+        if (r.unit === 'tray' && (!r.kg_per_tray || r.kg_per_tray <= 0)) return acc;
+        return acc + calculateUnitLineTotal(b, p, r.unit, r.kg_per_tray);
       }, 0) * 100
     ) / 100;
   }, [rows]);
@@ -306,6 +330,13 @@ export function EditDeliveryModal({
         );
         return;
       }
+      if (r.unit === 'tray') {
+        const kg = r.kg_per_tray ?? 0;
+        if (!Number.isInteger(kg) || kg < 1 || kg > 500) {
+          setError(`Kg per tray on row #${i + 1} must be a whole number between 1 and 500.`);
+          return;
+        }
+      }
       if (!Number.isFinite(r.purchase_rate) || r.purchase_rate <= 0) {
         setError(`Purchase rate on row #${i + 1} must be greater than zero.`);
         return;
@@ -329,6 +360,7 @@ export function EditDeliveryModal({
           fruit_id: r.fruit_id,
           variety_id: r.variety_id,
           unit: r.unit,
+          kg_per_tray: r.unit === 'tray' ? r.kg_per_tray : null,
           boxes: r.boxes,
           purchase_rate: r.purchase_rate,
         })),
@@ -407,8 +439,16 @@ export function EditDeliveryModal({
             <div className="space-y-3">
               {rows.map((row, idx) => {
                 const varietiesForFruit = varietiesByFruit.get(row.fruit_id) ?? [];
-                const lineTotal = calculateUnitLineTotal(row.boxes, row.purchase_rate, row.unit);
-                const trayKg = getTrayWeightKg(row.boxes, row.unit);
+                const validTrayWeight =
+                  row.unit === 'tray' && row.kg_per_tray != null && row.kg_per_tray > 0;
+                const lineTotal =
+                  row.unit === 'box' || validTrayWeight
+                    ? calculateUnitLineTotal(row.boxes, row.purchase_rate, row.unit, row.kg_per_tray)
+                    : 0;
+                const trayKg =
+                  row.unit === 'tray' && validTrayWeight
+                    ? getTrayWeightKg(row.boxes, row.unit, row.kg_per_tray)
+                    : null;
                 const minBoxes = row.batch_id ? Math.max(1, row.boxes_sold) : 1;
                 const isUnderSold = row.batch_id && row.boxes < row.boxes_sold;
 
@@ -536,13 +576,13 @@ export function EditDeliveryModal({
                             className="py-2 text-sm"
                           >
                             <option value="box">Box</option>
-                            <option value="tray">Tray (20 kg)</option>
+                            <option value="tray">Tray</option>
                           </SelectInput>
                         )}
                       </div>
 
                       {/* Quantity (Boxes or Trays) */}
-                      <div className="sm:col-span-2">
+                      <div className={row.unit === 'tray' ? 'sm:col-span-1' : 'sm:col-span-2'}>
                         <label className="block text-xs font-bold text-leaf-800 mb-1">
                           {row.unit === 'tray' ? 'Trays' : 'Boxes'}
                         </label>
@@ -554,12 +594,41 @@ export function EditDeliveryModal({
                           onChange={(e) => handleRowChange(idx, 'boxes', e.target.value)}
                           className={`py-2 text-sm text-right ${isUnderSold ? 'border-red-500 bg-red-50' : ''}`}
                         />
-                        {row.unit === 'tray' && trayKg !== null && (
-                          <span className="block text-[11px] font-bold text-leaf-700 text-right mt-0.5">
-                            = {trayKg} kg
+                        {row.unit === 'tray' && (
+                          <span className="block text-[11px] font-bold text-leaf-700 text-right mt-0.5 tabular-nums">
+                            {trayKg !== null ? `= ${trayKg} kg` : 'Invalid weight'}
                           </span>
                         )}
                       </div>
+
+                      {/* Editable Kg / Tray when Tray (locked if allocations exist) */}
+                      {row.unit === 'tray' && (
+                        <div className="sm:col-span-1">
+                          <label className="block text-xs font-bold text-leaf-800 mb-1">
+                            Kg/Tr
+                          </label>
+                          {row.has_allocations ? (
+                            <div
+                              className="rounded-xl border border-stone-200 bg-stone-50 px-2 py-2 text-sm font-semibold text-stone-700 flex items-center justify-between"
+                              title="Locked because historical bill allocations exist for this batch"
+                            >
+                              <span className="tabular-nums">{row.kg_per_tray ?? TRAY_WEIGHT_KG}</span>
+                              <Lock className="h-3 w-3 text-stone-400 shrink-0" />
+                            </div>
+                          ) : (
+                            <TextInput
+                              type="number"
+                              min={1}
+                              max={500}
+                              step={1}
+                              value={row.kg_per_tray || ''}
+                              onChange={(e) => handleRowChange(idx, 'kg_per_tray', e.target.value)}
+                              aria-label={`Kg per tray on row #${idx + 1}`}
+                              className="py-2 text-sm text-right"
+                            />
+                          )}
+                        </div>
+                      )}
 
                       {/* Purchase Rate */}
                       <div className="sm:col-span-2">
@@ -627,12 +696,17 @@ export function EditDeliveryModal({
               <div>
                 <p className="text-xs font-semibold text-leaf-600">Total Stock</p>
                 <p className="tabular-nums text-base sm:text-lg font-extrabold text-leaf-950 mt-1">
-                  {formatSeparatedPackageTotals({ boxes: newTotalBoxes, trays: newTotalTrays })}
+                  {formatSeparatedPackageTotals({
+                    boxes: newTotalBoxes,
+                    trays: newTotalTrays,
+                    trayKg: newTotalTrayKg,
+                  })}
                 </p>
                 <p className="text-xs text-leaf-500 mt-0.5">
                   was {formatSeparatedPackageTotals({
                     boxes: delivery.boxes_received,
                     trays: delivery.trays_received ?? 0,
+                    trayKg: delivery.received_tray_kg,
                   })}
                 </p>
               </div>

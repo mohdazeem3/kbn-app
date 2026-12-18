@@ -193,6 +193,7 @@ export function SupplierAccountView({
             : `${formatSeparatedPackageTotals({
                 boxes: d.boxes_received,
                 trays: d.trays_received ?? 0,
+                trayKg: d.received_tray_kg,
               })} of ${d.fruit_name} • ${paymentStatusLabel(d.payment_status)}`,
         amount: d.purchase_amount,
         statusLabel: d.status === 'cancelled' ? 'Cancelled' : paymentStatusLabel(d.payment_status),
@@ -478,6 +479,9 @@ export function SupplierAccountView({
               {formatSeparatedPackageTotals({
                 boxes: balance.total_boxes_received,
                 trays: balance.total_trays_received ?? 0,
+                trayKg: deliveries
+                  .filter((d) => d.status === 'active')
+                  .reduce((sum, d) => sum + (d.received_tray_kg ?? 0), 0),
               })}
             </p>
           </div>
@@ -756,7 +760,11 @@ export function SupplierAccountView({
                   {del.status === 'active' && hasSoldStock && (
                     <p className="text-xs font-semibold text-leaf-600">
                       Delivery cannot be cancelled because{' '}
-                      {formatSeparatedPackageTotals({ boxes: soldBoxes, trays: soldTrays })}{' '}
+                      {formatSeparatedPackageTotals({
+                        boxes: soldBoxes,
+                        trays: soldTrays,
+                        trayKg: Math.max(0, (del.received_tray_kg ?? 0) - (del.remaining_tray_kg ?? 0)),
+                      })}{' '}
                       have already been sold.
                     </p>
                   )}
@@ -771,6 +779,7 @@ export function SupplierAccountView({
                         {formatSeparatedPackageTotals({
                           boxes: del.boxes_received,
                           trays: del.trays_received ?? 0,
+                          trayKg: del.received_tray_kg,
                         })}{' '}
                         unsold stock in this delivery will be removed from active stock, and the delivery will stay in audit history as Cancelled.
                       </p>

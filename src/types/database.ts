@@ -80,6 +80,7 @@ export interface ReceiveStockItemInput {
   boxes: number;
   purchase_rate: number;
   unit?: InventoryUnit;
+  kg_per_tray?: number | null;
 }
 
 export interface ReceiveStockDeliveryInput {
@@ -101,6 +102,7 @@ export interface EditStockBatchItemInput {
   boxes: number;
   purchase_rate: number;
   unit?: InventoryUnit;
+  kg_per_tray?: number | null;
 }
 
 export interface EditStockDeliveryInput {
@@ -243,6 +245,7 @@ export interface CreateBillItemInput {
   boxes: number;
   sell_rate: number;
   unit?: InventoryUnit;
+  kg_per_tray?: number | null;
   allocations: CreateBillBatchAllocationInput[];
 }
 
@@ -307,6 +310,7 @@ export interface BillBatchAllocationDetail {
   bill_item_id: string;
   batch_id: string;
   boxes: number;
+  kg_per_tray?: number | null;
   delivery_no: string;
   received_date: string;
   supplier_name: string;
@@ -405,6 +409,7 @@ export interface BillReturn {
   return_date: string;
   total_boxes: number;
   total_trays?: number;
+  total_tray_kg?: number;
   total_amount: number;
   refund_amount: number;
   refund_mode: PaymentMode | null;

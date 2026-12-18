@@ -499,6 +499,199 @@ test('resolveUnitChangePurchaseRate clears rate only on actual unallocated unit 
   assert.match(editDeliverySrc, /resolveUnitChangePurchaseRate\s*\(/);
 });
 
+// ----------------------------------------------------------------------------
+// 12. Editable Tray Weight (Migration 018 Regression Suite)
+// ----------------------------------------------------------------------------
+test('Editable kg per tray calculates variable weights (15, 16, 20, 25 kg) while keeping Box untouched', () => {
+  // Test 1: Receive 10 trays at 15 kg = 150 kg
+  assert.equal(unitHelpers.getTrayWeightKg(10, 'tray', 15), 150);
+  assert.equal(unitHelpers.calculateUnitLineTotal(10, 80, 'tray', 15), 12000);
+  assert.equal(unitHelpers.formatQtyWithKg(10, 'tray', { kgPerTray: 15 }), '10 trays (150 kg)');
+
+  // Test 2: Receive 5 trays at 20 kg = 100 kg
+  assert.equal(unitHelpers.getTrayWeightKg(5, 'tray', 20), 100);
+  assert.equal(unitHelpers.calculateUnitLineTotal(5, 90, 'tray', 20), 9000);
+  assert.equal(unitHelpers.formatQtyWithKg(5, 'tray', { kgPerTray: 20 }), '5 trays (100 kg)');
+
+  // 16 kg and 25 kg trays
+  assert.equal(unitHelpers.getTrayWeightKg(8, 'tray', 16), 128);
+  assert.equal(unitHelpers.calculateUnitLineTotal(8, 100, 'tray', 16), 12800);
+  assert.equal(unitHelpers.calculateUnitLineTotal(2, 110, 'tray', 25), 5500);
+
+  // Test 7: Box receiving and selling remain untouched
+  assert.equal(unitHelpers.getTrayWeightKg(10, 'box', null), null);
+  assert.equal(unitHelpers.resolveTrayKgPerTray('box', 15), null);
+  assert.equal(unitHelpers.calculateUnitLineTotal(10, 850, 'box', 15), 8500);
+});
+
+test('Batch-level sale deducts exact tray weight and leaves other batches unaffected', () => {
+  const batches = [
+    { id: 'batch-15kg', variety: 'Alphonso', unit: 'tray', kg_per_tray: 15, boxes_remaining: 10 },
+    { id: 'batch-20kg', variety: 'Alphonso', unit: 'tray', kg_per_tray: 20, boxes_remaining: 5 },
+  ];
+
+  // Test 3 & 4: Sell 4 trays from 15 kg batch @ ₹120/kg -> 6 trays (90 kg) remain; 20 kg batch untouched
+  const soldQty = 4;
+  const targetBatch = batches[0];
+  targetBatch.boxes_remaining -= soldQty;
+  const saleAmount = unitHelpers.calculateUnitLineTotal(soldQty, 120, 'tray', targetBatch.kg_per_tray);
+
+  assert.equal(saleAmount, 7200); // 4 * 15 * 120
+  assert.equal(targetBatch.boxes_remaining, 6);
+  assert.equal(unitHelpers.getTrayWeightKg(targetBatch.boxes_remaining, 'tray', targetBatch.kg_per_tray), 90);
+  assert.equal(batches[1].boxes_remaining, 5);
+  assert.equal(unitHelpers.getTrayWeightKg(batches[1].boxes_remaining, 'tray', batches[1].kg_per_tray), 100);
+});
+
+test('Multi-batch aggregated totals sum individual batch weights instead of multiplying by 20', () => {
+  // Test 10: Batch A (6 trays x 15 kg = 90 kg) + Batch B (5 trays x 20 kg = 100 kg) + Batch C (8 trays x 16 kg = 128 kg)
+  const stockBatches = [
+    { boxes_remaining: 6, boxes_received: 10, purchase_rate: 80, unit: 'tray', kg_per_tray: 15 },
+    { boxes_remaining: 5, boxes_received: 5, purchase_rate: 90, unit: 'tray', kg_per_tray: 20 },
+    { boxes_remaining: 8, boxes_received: 8, purchase_rate: 100, unit: 'tray', kg_per_tray: 16 },
+    { boxes_remaining: 12, boxes_received: 20, purchase_rate: 500, unit: 'box', kg_per_tray: null },
+  ];
+
+  const agg = unitHelpers.summarizePackageCounts(
+    stockBatches,
+    (b) => b.boxes_remaining,
+    (b) => b.unit,
+    (b) => b.kg_per_tray
+  );
+  assert.deepEqual(agg, { boxes: 12, trays: 19, trayKg: 318 }); // 90 + 100 + 128 (NOT 19 * 20 = 380!)
+  assert.equal(unitHelpers.formatSeparatedPackageTotals(agg), '12 boxes • 19 trays (318 kg)');
+
+  // Historical stock value per batch using each batch's kg_per_tray
+  const totalValue = stockBatches.reduce(
+    (sum, b) => sum + unitHelpers.calculateUnitLineTotal(b.boxes_remaining, b.purchase_rate, b.unit, b.kg_per_tray),
+    0
+  );
+  // (6*15*80 = 7200) + (5*20*90 = 9000) + (8*16*100 = 12800) + (12*500 = 6000) = 35000
+  assert.equal(totalValue, 35000);
+});
+
+test('Partial return preview and messages use actual stored kg_per_tray for variable-weight trays', () => {
+  // Test 9: Bill with 4 trays of 15 kg @ ₹100/kg (= ₹6,000), bill discount ₹600 -> ₹5,400 paid
+  const bill = { subtotal: 6000, discount: 600, final_total: 5400 };
+  const items = [
+    {
+      id: 'item-15kg',
+      bill_id: 'b-15',
+      line_no: 1,
+      fruit_id: 'f1',
+      variety_id: 'v1',
+      fruit_name_snapshot: 'Mango',
+      variety_name_snapshot: 'Alphonso',
+      unit: 'tray',
+      kg_per_tray: 15,
+      boxes: 4,
+      sell_rate: 100,
+      line_total: 6000,
+      allocations: [],
+    },
+  ];
+  // Return 1 tray: gross = 1 * 15 * 100 = 1500, 10% bill disc = 150 -> net = 1350 refund
+  const retPreview = salesService.calculateBillReturnPreview({
+    bill,
+    items,
+    returnedQuantities: { 'item-15kg': 1 },
+    paymentAllocations: [{ amount: 5400, status: 'active', payment_status: 'active' }],
+  });
+  assert.equal(retPreview.totalTrays, 1);
+  assert.equal(retPreview.totalTrayKg, 15);
+  assert.equal(retPreview.totalGoodsValue, 1500);
+  assert.equal(retPreview.billDiscountReversed, 150);
+  assert.equal(retPreview.netReturnAmount, 1350);
+  assert.equal(retPreview.eligibleRefund, 1350);
+
+  // WhatsApp & Statement must show 60 kg (4 * 15), not 80 kg (4 * 20)
+  const billRecord = {
+    bill_id: 'b-15',
+    bill_no: 'KBN-2026-000202',
+    customer_id: null,
+    is_cash_customer: true,
+    customer_name_snapshot: 'Cash Customer',
+    bill_date: '2026-12-18',
+    subtotal: 6000,
+    discount: 600,
+    final_total: 5400,
+    amount_paid: 5400,
+    outstanding_amount: 0,
+    payment_status: 'paid',
+    status: 'active',
+    cancelled_at: null,
+    cancel_reason: null,
+    note: null,
+    created_at: '2026-12-18T10:00:00Z',
+    items,
+  };
+  const waMsg = whatsapp.generateWhatsAppInvoiceMessage({
+    bill: billRecord,
+    items,
+    closingBalance: 0,
+    paymentMode: 'CASH',
+  });
+  assert.match(waMsg, /4 TRAY \(60 kg\) @ Rs\.100\/kg = Rs\.6,000/);
+
+  const stmtText = statementService.formatBillItemDetails(billRecord);
+  assert.ok(stmtText);
+  assert.match(stmtText, /4 Trays \(60 kg\) × Rs\. 100\/kg = Rs\. 6,000/);
+});
+
+test('Migration 018 SQL and UI enforce mixed-weight row isolation, allocation edit lock, and batch kg views', () => {
+  // Test 5, 6, 8: Verify Migration 018 SQL invariants
+  const sqlPath = path.join(ROOT, 'supabase', 'migrations', '018_editable_tray_weight.sql');
+  const sql = fs.readFileSync(sqlPath, 'utf8');
+
+  assert.match(sql, /^[\s\S]*BEGIN;/);
+  assert.match(sql, /COMMIT;\s*NOTIFY pgrst, 'reload schema';\s*$/);
+
+  // Relaxed positive integer constraints (1..500) on all 3 tables + allocation table; Box still NULL
+  assert.equal(
+    (sql.match(/unit = 'tray' AND kg_per_tray IS NOT NULL AND kg_per_tray >= 1 AND kg_per_tray <= 500/g) ?? []).length,
+    4
+  );
+  assert.equal((sql.match(/unit = 'box' AND kg_per_tray IS NULL/g) ?? []).length, 4);
+
+  // Weight-isolation composite FKs keep Box 4-column FKs intact and add 5-column weight FKs
+  assert.match(sql, /biba_batch_weight_fkey\s+FOREIGN KEY \(batch_id, fruit_id, variety_id, unit, kg_per_tray\)/);
+  assert.match(sql, /biba_item_weight_fkey\s+FOREIGN KEY \(bill_item_id, fruit_id, variety_id, unit, kg_per_tray\)/);
+
+  // delivery_balances dynamically sums batch weights instead of multiplying by 20
+  assert.match(sql, /SUM\(sb\.boxes_received \* sb\.kg_per_tray\) FILTER \(WHERE sb\.unit = 'tray'\)/);
+  assert.match(sql, /SUM\(sb\.boxes_remaining \* sb\.kg_per_tray\) FILTER \(WHERE sb\.unit = 'tray'\)/);
+
+  // edit_stock_delivery blocks changing kg_per_tray when historical allocations exist
+  assert.match(sql, /v_existing_batch\.kg_per_tray IS DISTINCT FROM v_kg_per_tray/);
+
+  // create_bill rejects combining different kg_per_tray batches on the same bill line
+  assert.match(sql, /Cannot combine tray batches with different weights/);
+
+  // process_bill_return computes returned_tray_kg from actual stored weights
+  const sqlNoComments = sql.replace(/--.*$/gm, '');
+  assert.doesNotMatch(sqlNoComments, /total_trays\s*\*\s*20/);
+  assert.match(sqlNoComments, /'returned_tray_kg',\s*v_existing_return_tray_kg/);
+  assert.match(sqlNoComments, /'returned_tray_kg',\s*v_total_returned_tray_kg/);
+
+  // Verify exact RPC signatures preserved (no duplicate overloads)
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.receive_stock_delivery\(uuid, date, jsonb, text, numeric, numeric, text, uuid, uuid\) TO authenticated;/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.edit_stock_delivery\(uuid, jsonb, text, text\) TO authenticated;/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.create_bill\(uuid, date, jsonb, numeric, numeric, text, uuid, numeric\) TO authenticated;/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.process_bill_return\(uuid, jsonb, text, date, text, text\) TO authenticated;/);
+
+  // Verify UI protections in NewSale.tsx & EditDeliveryModal.tsx
+  const newSaleSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NewSale.tsx'), 'utf8');
+  assert.match(newSaleSrc, /hasMixedTrayWeights/);
+  assert.match(newSaleSrc, /cannot combine tray batches with different weights/);
+
+  const editDeliverySrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/inventory/EditDeliveryModal.tsx'),
+    'utf8'
+  );
+  assert.match(editDeliverySrc, /field === 'kg_per_tray'/);
+  assert.match(editDeliverySrc, /if \(!target\.has_allocations && target\.unit === 'tray'\)/);
+});
+
 // Clean up compiled temp directory
 fs.rmSync(OUT_DIR, { recursive: true, force: true });
 console.log(`\nAll ${passed} Tray Inventory tests passed.`);
