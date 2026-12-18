@@ -692,6 +692,44 @@ test('Migration 018 SQL and UI enforce mixed-weight row isolation, allocation ed
   assert.match(editDeliverySrc, /if \(!target\.has_allocations && target\.unit === 'tray'\)/);
 });
 
+test('PostgREST embeds between bill_items, bill_item_batch_allocations, and stock_batches disambiguate FK relationships', () => {
+  const walkTsFiles = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkTsFiles(full));
+      else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) out.push(full);
+    }
+    return out;
+  };
+
+  for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
+    const content = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ROOT, file);
+    // Any embed of bill_item_batch_allocations inside a select must specify !biba_item_fkey or !biba_batch_fkey
+    assert.equal(
+      /bill_item_batch_allocations\s*\(/.test(content),
+      false,
+      `${rel} contains ambiguous bill_item_batch_allocations(...) embed without explicit !constraint_name`
+    );
+    // Nested stock_batches embed alongside bill_item_batch_allocations must specify !biba_batch_fkey
+    if (content.includes('bill_item_batch_allocations!')) {
+      assert.equal(
+        /\bstock_batches\s*\(/.test(content),
+        false,
+        `${rel} contains ambiguous stock_batches(...) embed without explicit !biba_batch_fkey`
+      );
+    }
+  }
+
+  const salesSrc = fs.readFileSync(path.join(ROOT, 'src/services/sales.ts'), 'utf8');
+  assert.match(salesSrc, /bill_item_batch_allocations!biba_item_fkey\(/);
+  assert.match(salesSrc, /stock_batches!biba_batch_fkey\(/);
+
+  const inventorySrc = fs.readFileSync(path.join(ROOT, 'src/services/inventory.ts'), 'utf8');
+  assert.match(inventorySrc, /bill_item_batch_allocations!biba_item_fkey\(/);
+});
+
 // Clean up compiled temp directory
 fs.rmSync(OUT_DIR, { recursive: true, force: true });
 console.log(`\nAll ${passed} Tray Inventory tests passed.`);

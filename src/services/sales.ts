@@ -768,7 +768,7 @@ export async function getBillDetail(billId: string): Promise<BillDetail> {
     supabase
       .from('bill_items')
       .select(
-        'id, bill_id, line_no, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, bill_item_batch_allocations(id, bill_item_id, batch_id, boxes, stock_batches(purchase_rate, kg_per_tray, stock_deliveries(delivery_no, received_date, suppliers(name))))'
+        'id, bill_id, line_no, fruit_id, variety_id, fruit_name_snapshot, variety_name_snapshot, unit, kg_per_tray, boxes, sell_rate, line_total, bill_item_batch_allocations!biba_item_fkey(id, bill_item_id, batch_id, boxes, stock_batches!biba_batch_fkey(purchase_rate, kg_per_tray, stock_deliveries(delivery_no, received_date, suppliers(name))))'
       )
       .eq('bill_id', billId)
       .order('line_no', { ascending: true }),

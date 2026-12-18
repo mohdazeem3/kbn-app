@@ -625,4 +625,31 @@ test('WhatsApp message generation still keeps kg weights and existing format unc
   assert.match(msg, /Thank you for your business!/);
 });
 
+// 7. Print Tax Receipt data-fetching routes through disambiguated getBillDetail query
+test('Print Tax Receipt routes loading through getBillDetail with explicit FK hints', () => {
+  const modalSource = fs.readFileSync(
+    path.join(ROOT, 'src', 'components', 'sales', 'PrintableBillModal.tsx'),
+    'utf8'
+  );
+  const receiptServiceSource = fs.readFileSync(
+    path.join(ROOT, 'src', 'services', 'receiptPdfService.ts'),
+    'utf8'
+  );
+  const salesServiceSource = fs.readFileSync(
+    path.join(ROOT, 'src', 'services', 'sales.ts'),
+    'utf8'
+  );
+
+  assert.match(modalSource, /title="Print Tax Receipt"/);
+  assert.match(modalSource, /import\s*\{\s*getBillDetail\s*\}\s*from\s*'@\/services\/sales'/);
+  assert.match(modalSource, /initialBillDetail\s*\?\?\s*\(await getBillDetail\(billId!\)\)/);
+  assert.doesNotMatch(modalSource, /\.from\(\s*['"](?:bill_items|bill_item_batch_allocations)['"]\s*\)/);
+  assert.doesNotMatch(receiptServiceSource, /\.from\(/);
+
+  assert.match(salesServiceSource, /bill_item_batch_allocations!biba_item_fkey\(/);
+  assert.match(salesServiceSource, /stock_batches!biba_batch_fkey\(/);
+  assert.doesNotMatch(salesServiceSource, /bill_item_batch_allocations\(/);
+  assert.doesNotMatch(salesServiceSource, /bill_item_batch_allocations!biba_item_fkey\([^)]*stock_batches\(/);
+});
+
 console.log(`All ${passed} printed bill tests passed.`);

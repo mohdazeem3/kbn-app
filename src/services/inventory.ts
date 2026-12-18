@@ -467,7 +467,7 @@ export async function listHistoricalStockBatches(
                 bill_date,
                 status
               ),
-              bill_item_batch_allocations(
+              bill_item_batch_allocations!biba_item_fkey(
                 id,
                 batch_id,
                 boxes
