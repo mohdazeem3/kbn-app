@@ -8,6 +8,7 @@ import {
   FileText,
   IndianRupee,
   Loader2,
+  Pencil,
   Percent,
   Phone,
   ReceiptText,
@@ -27,12 +28,14 @@ import {
 } from '@/components/ui';
 import { BillDetailModal } from '@/components/sales/BillDetailModal';
 import { CustomerStatementModal } from './CustomerStatementModal';
+import { EditOpeningBalanceModal } from './EditOpeningBalanceModal';
 import { OpeningBalanceModal } from './OpeningBalanceModal';
 import { RecordCustomerPaymentModal } from './RecordCustomerPaymentModal';
 import {
   cancelCustomerOpeningBalance,
   cancelCustomerPayment,
   cancelCustomerPaymentDiscount,
+  editCustomerOpeningBalance,
   getCustomerAccountDetail,
   setCustomerOpeningBalance,
 } from '@/services/accounts';
@@ -105,6 +108,7 @@ export function CustomerAccountView({
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [openingModalOpen, setOpeningModalOpen] = useState(false);
+  const [editOpeningModalOpen, setEditOpeningModalOpen] = useState(false);
   const [statementModalOpen, setStatementModalOpen] = useState(false);
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
   const [showOutstanding, setShowOutstanding] = useState(false);
@@ -369,6 +373,25 @@ export function CustomerAccountView({
     onDataChanged?.();
   };
 
+  const handleEditOpeningBalance = async (values: { amount: number; note?: string }) => {
+    if (!detail) return;
+    setActionError(null);
+    const previousAmount = detail.balance.opening_balance;
+    const hasExisting = Boolean(detail.balance.opening_balance_id);
+    await editCustomerOpeningBalance(customerId, values.amount, {
+      note: values.note !== undefined ? values.note : undefined,
+    });
+    if (!hasExisting && values.amount === 0) {
+      setNotice(`Opening balance for ${detail.balance.name} remains ₹0.`);
+    } else {
+      setNotice(
+        `Updated opening balance for ${detail.balance.name} from ₹${previousAmount.toLocaleString('en-IN')} to ₹${values.amount.toLocaleString('en-IN')}.`
+      );
+    }
+    await loadAccount(false, true);
+    onDataChanged?.();
+  };
+
   const handleCancelPayment = async (paymentId: string) => {
     setActionError(null);
     setNotice(null);
@@ -484,7 +507,16 @@ export function CustomerAccountView({
           >
             Download Statement
           </Button>
-          {balance.active && !balance.opening_balance_id && (
+          {balance.opening_balance_id ? (
+            <Button
+              variant="secondary"
+              size="lg"
+              icon={Scale}
+              onClick={() => setEditOpeningModalOpen(true)}
+            >
+              Edit Opening Balance
+            </Button>
+          ) : balance.active ? (
             <Button
               variant="secondary"
               size="lg"
@@ -493,7 +525,7 @@ export function CustomerAccountView({
             >
               Set Opening Balance
             </Button>
-          )}
+          ) : null}
           <Button
             size="lg"
             icon={IndianRupee}
@@ -600,16 +632,31 @@ export function CustomerAccountView({
           </div>
 
           <div className="rounded-xl bg-cream-100 p-4 sm:p-5">
-            <p className="text-xs sm:text-sm font-bold uppercase tracking-wide text-leaf-600">
-              Opening Balance
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs sm:text-sm font-bold uppercase tracking-wide text-leaf-600">
+                Opening Balance
+              </p>
+              {(balance.opening_balance_id || balance.active) && (
+                <button
+                  type="button"
+                  onClick={() => setEditOpeningModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold text-leaf-700 transition-colors hover:bg-leaf-100 hover:text-leaf-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500"
+                  aria-label="Edit Opening Balance"
+                >
+                  <Pencil className="h-3 w-3" aria-hidden />
+                  Edit
+                </button>
+              )}
+            </div>
             <p className="tabular-nums mt-1 text-2xl sm:text-3xl font-extrabold text-leaf-950">
               ₹{balance.opening_balance_outstanding.toLocaleString('en-IN')}
             </p>
             <p className="mt-1 text-xs sm:text-sm font-semibold text-leaf-600">
               {balance.opening_balance > 0
                 ? `Original ₹${balance.opening_balance.toLocaleString('en-IN')} • Paid ₹${balance.opening_balance_paid.toLocaleString('en-IN')}`
-                : 'No active opening balance'}
+                : balance.opening_balance_id
+                  ? 'Corrected to ₹0'
+                  : 'No active opening balance'}
             </p>
           </div>
         </div>
@@ -1255,11 +1302,20 @@ export function CustomerAccountView({
               <div>
                 <h2 className="text-xl font-bold text-leaf-950">Opening Balance</h2>
               </div>
-              {balance.active && !activeOpening && (
+              {activeOpening ? (
+                <Button
+                  variant="secondary"
+                  icon={Pencil}
+                  size="lg"
+                  onClick={() => setEditOpeningModalOpen(true)}
+                >
+                  Edit Opening Balance
+                </Button>
+              ) : balance.active ? (
                 <Button icon={Scale} size="lg" onClick={() => setOpeningModalOpen(true)}>
                   Set Opening Balance
                 </Button>
-              )}
+              ) : null}
             </div>
 
             {activeOpening ? (
@@ -1422,6 +1478,19 @@ export function CustomerAccountView({
         partyName={balance.name}
         onClose={() => setOpeningModalOpen(false)}
         onSubmit={handleSetOpeningBalance}
+      />
+
+      <EditOpeningBalanceModal
+        open={editOpeningModalOpen}
+        customerName={balance.name}
+        hasActiveOpeningBalance={Boolean(activeOpening)}
+        currentAmount={activeOpening?.amount ?? 0}
+        paidAmount={balance.opening_balance_paid}
+        discountAmount={balance.opening_balance_discount ?? 0}
+        billsOutstanding={balance.bills_outstanding}
+        currentNote={activeOpening?.note ?? null}
+        onClose={() => setEditOpeningModalOpen(false)}
+        onSubmit={handleEditOpeningBalance}
       />
 
       <BillDetailModal

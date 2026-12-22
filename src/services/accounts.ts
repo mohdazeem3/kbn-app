@@ -1027,6 +1027,136 @@ export async function setCustomerOpeningBalance(
   return data as string;
 }
 
+export interface CustomerOpeningBalanceValidationResult {
+  valid: boolean;
+  amount: number | null;
+  error: string | null;
+}
+
+/**
+ * Validates a corrected customer opening balance using the app's 2-decimal paise precision.
+ * Allows >= 0, provided it is not below amounts already settled via payments/discounts.
+ */
+export function validateCustomerOpeningBalanceAmount(
+  rawAmount: string | number,
+  options?: { settledAmount?: number }
+): CustomerOpeningBalanceValidationResult {
+  const settled = Math.max(0, Math.round((options?.settledAmount ?? 0) * 100) / 100);
+  const str = typeof rawAmount === 'number' ? String(rawAmount) : rawAmount.trim();
+
+  if (str === '') {
+    return {
+      valid: false,
+      amount: null,
+      error: 'Enter an opening balance amount (0 or greater).',
+    };
+  }
+
+  const parsed = Number(str);
+  if (!Number.isFinite(parsed)) {
+    return {
+      valid: false,
+      amount: null,
+      error: 'Enter a valid numeric opening balance.',
+    };
+  }
+
+  if (parsed < 0) {
+    return {
+      valid: false,
+      amount: null,
+      error: 'Opening balance cannot be negative.',
+    };
+  }
+
+  if (!/^\d+(\.\d{1,2})?$/.test(str)) {
+    const roundedCheck = Math.round(parsed * 100) / 100;
+    if (Math.abs(parsed - roundedCheck) > 1e-9) {
+      return {
+        valid: false,
+        amount: null,
+        error: 'Enter an amount with up to 2 decimal places.',
+      };
+    }
+  }
+
+  const rounded = Math.round(parsed * 100) / 100;
+  if (Math.round(rounded * 100) < Math.round(settled * 100)) {
+    return {
+      valid: false,
+      amount: null,
+      error: `Opening balance cannot be less than ₹${settled.toLocaleString('en-IN')} already paid or discounted against it.`,
+    };
+  }
+
+  return {
+    valid: true,
+    amount: rounded,
+    error: null,
+  };
+}
+
+export interface OpeningBalanceImpactPreview {
+  previousAmount: number;
+  newAmount: number;
+  delta: number;
+  settledAmount: number;
+  previousOpeningOutstanding: number;
+  newOpeningOutstanding: number;
+  previousTotalOutstanding: number;
+  newTotalOutstanding: number;
+}
+
+/**
+ * Pure helper computing opening balance and total customer balance recalculation preview.
+ * Mirrors PostgreSQL `customer_balances` view logic without modifying bills/payments.
+ */
+export function calculateOpeningBalanceImpactPreview(params: {
+  currentAmount: number;
+  newAmount: number;
+  settledAmount: number;
+  billsOutstanding: number;
+}): OpeningBalanceImpactPreview {
+  const prev = Math.round(Math.max(0, params.currentAmount) * 100) / 100;
+  const next = Math.round(Math.max(0, params.newAmount) * 100) / 100;
+  const settled = Math.round(Math.max(0, params.settledAmount) * 100) / 100;
+  const billsDue = Math.round(Math.max(0, params.billsOutstanding) * 100) / 100;
+
+  const previousOpeningOutstanding = Math.round(Math.max(0, prev - settled) * 100) / 100;
+  const newOpeningOutstanding = Math.round(Math.max(0, next - settled) * 100) / 100;
+
+  return {
+    previousAmount: prev,
+    newAmount: next,
+    delta: Math.round((next - prev) * 100) / 100,
+    settledAmount: settled,
+    previousOpeningOutstanding,
+    newOpeningOutstanding,
+    previousTotalOutstanding: Math.round((previousOpeningOutstanding + billsDue) * 100) / 100,
+    newTotalOutstanding: Math.round((newOpeningOutstanding + billsDue) * 100) / 100,
+  };
+}
+
+export async function editCustomerOpeningBalance(
+  customerId: string,
+  amount: number,
+  options?: { asOfDate?: string | null; note?: string | null }
+): Promise<string | null> {
+  const validation = validateCustomerOpeningBalanceAmount(amount);
+  if (!validation.valid || validation.amount === null) {
+    throw new Error(validation.error ?? 'Invalid opening balance amount.');
+  }
+  const { data, error } = await supabase.rpc('edit_customer_opening_balance', {
+    p_customer_id: customerId,
+    p_amount: validation.amount,
+    p_as_of_date: options?.asOfDate ?? null,
+    p_note: options?.note === undefined ? null : options.note,
+  });
+  if (error) throw formatAccountsError(error, 'Could not update customer opening balance.');
+  invalidateOnCustomerPayment(customerId);
+  return (data as string | null) ?? null;
+}
+
 export async function cancelCustomerOpeningBalance(
   openingBalanceId: string,
   reason: string | null

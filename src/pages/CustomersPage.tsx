@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Eye, EyeOff, Pencil, Phone, Search, UserPlus, Users } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Pencil, Phone, Scale, Search, UserPlus, Users } from 'lucide-react';
 import {
   AlertBanner,
   Badge,
@@ -14,7 +14,8 @@ import {
 import type { StatusFilterValue } from '@/components/ui';
 import { CustomerFormModal } from '@/components/master/CustomerFormModal';
 import { CustomerAccountView } from '@/components/accounts/CustomerAccountView';
-import { listCustomerBalances } from '@/services/accounts';
+import { EditOpeningBalanceModal } from '@/components/accounts/EditOpeningBalanceModal';
+import { editCustomerOpeningBalance, listCustomerBalances } from '@/services/accounts';
 import {
   createCustomer,
   updateCustomer,
@@ -46,6 +47,7 @@ export function CustomersPage({ isActive = true }: { isActive?: boolean } = {}) 
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [editingOpeningCustomer, setEditingOpeningCustomer] = useState<CustomerBalance | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [showTotalDue, setShowTotalDue] = useState(false);
 
@@ -103,6 +105,25 @@ export function CustomersPage({ isActive = true }: { isActive?: boolean } = {}) 
   const openEdit = (customer: CustomerBalance) => {
     setEditing(toCustomerRecord(customer));
     setModalOpen(true);
+  };
+
+  const handleSaveOpeningBalance = async (values: { amount: number; note?: string }) => {
+    if (!editingOpeningCustomer) return;
+    setActionError(null);
+    setNotice(null);
+    const hasExisting = Boolean(editingOpeningCustomer.opening_balance_id);
+    const prevAmount = editingOpeningCustomer.opening_balance;
+    await editCustomerOpeningBalance(editingOpeningCustomer.customer_id, values.amount, {
+      note: values.note !== undefined ? values.note : undefined,
+    });
+    if (!hasExisting && values.amount === 0) {
+      setNotice(`Opening balance for "${editingOpeningCustomer.name}" remains ₹0.`);
+    } else {
+      setNotice(
+        `Updated opening balance for "${editingOpeningCustomer.name}" from ₹${prevAmount.toLocaleString('en-IN')} to ₹${values.amount.toLocaleString('en-IN')}.`
+      );
+    }
+    await loadData(false);
   };
 
   const handleSave = async (input: CustomerInput) => {
@@ -341,6 +362,22 @@ export function CustomersPage({ isActive = true }: { isActive?: boolean } = {}) 
                         </p>
                       </div>
 
+                      {/* Edit Opening Balance button */}
+                      {(customer.opening_balance_id || customer.active) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingOpeningCustomer(customer);
+                          }}
+                          className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-leaf-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf-500"
+                          title="Edit Opening Balance"
+                          aria-label={`Edit opening balance for ${customer.name}`}
+                        >
+                          <Scale className="h-4 w-4" />
+                        </button>
+                      )}
+
                       {/* Edit button */}
                       <button
                         type="button"
@@ -371,6 +408,30 @@ export function CustomersPage({ isActive = true }: { isActive?: boolean } = {}) 
         editing={editing}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSave}
+      />
+
+      <EditOpeningBalanceModal
+        open={Boolean(editingOpeningCustomer)}
+        customerName={editingOpeningCustomer?.name ?? ''}
+        hasActiveOpeningBalance={Boolean(editingOpeningCustomer?.opening_balance_id)}
+        currentAmount={editingOpeningCustomer?.opening_balance ?? 0}
+        paidAmount={editingOpeningCustomer?.opening_balance_paid ?? 0}
+        discountAmount={
+          editingOpeningCustomer
+            ? Math.max(
+                0,
+                Math.round(
+                  (editingOpeningCustomer.opening_balance -
+                    editingOpeningCustomer.opening_balance_outstanding -
+                    editingOpeningCustomer.opening_balance_paid) *
+                    100
+                ) / 100
+              )
+            : 0
+        }
+        billsOutstanding={editingOpeningCustomer?.bills_outstanding ?? 0}
+        onClose={() => setEditingOpeningCustomer(null)}
+        onSubmit={handleSaveOpeningBalance}
       />
     </div>
   );
